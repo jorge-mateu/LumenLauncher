@@ -53,4 +53,22 @@ class BackToHomeServiceTest {
         assertFalse("search and other launcher screens stay", BackToHomeService.isFireTvHome("com.amazon.tv.launcher.ui.SearchActivity"))
         assertFalse(BackToHomeService.isFireTvHome(null))
     }
+
+    @Test
+    fun goingHomeAtTheEdges() {
+        assertTrue("last key exactly MENU_MS ago", home(otherKey = 5_000))
+        assertFalse("1 ms short of MENU_MS", home(otherKey = 5_001))
+        val airScreen = "com.ionitech.airscreen"
+        assertTrue("reaction before the press", home(pressedIn = airScreen, nowIn = airScreen, reaction = 9_999))
+        assertFalse("reaction at the press itself", home(pressedIn = airScreen, nowIn = airScreen, reaction = 10_000))
+        assertFalse("no window known", BackToHomeService.shouldGoHome(null, null, 10_000, 0, 0))
+    }
+
+    @Test
+    fun shortFormOnlyForClassesInsideThePackageAndEmptyEntriesAreDropped() {
+        assertFalse(BackToHomeService.isListed("x.y/.S", "x.y", "other.S"))
+        assertTrue(BackToHomeService.isListed("x.y/other.S", "x.y", "other.S"))
+        assertEquals("a/b:c/d", BackToHomeService.withoutService("a/b::c/d", "x.y", "x.y.S"))
+        assertEquals("x/y", BackToHomeService.withService("", "x/y"))
+    }
 }

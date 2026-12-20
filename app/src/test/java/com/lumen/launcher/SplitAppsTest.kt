@@ -50,4 +50,26 @@ class SplitAppsTest {
 
         assertEquals(listOf("p.vlc", "p.atv", "p.kodi", "p.new"), rest.map { it.packageName })
     }
+
+    @Test
+    fun inputsGoAfterAppsUnlessTheUserMovedThemAndLabelsSortIgnoringCase() {
+        val av = AppEntry("AV", "input:av", Intent(), R.drawable.ic_input_av)
+        val apps = listOf(av, app("vlc", "p.vlc"), app("Kodi", "p.kodi"))
+
+        assertEquals(listOf("p.kodi", "p.vlc", "input:av"), splitApps(apps, emptySet()).second.map { it.packageName })
+        assertEquals(
+            listOf("input:av", "p.kodi", "p.vlc"),
+            splitApps(apps, emptySet(), order = listOf("input:av")).second.map { it.packageName },
+        )
+    }
+
+    @Test
+    fun everyUtilityAppGetsItsOwnGlyphAndAnInputKeepsItsIcon() {
+        assertEquals(R.drawable.ic_tv, styleFor(app("TV", "com.sony.dtv.tvx"))?.glyph)
+        assertEquals(R.drawable.ic_guide, styleFor(app("Guide", "com.sony.dtv.programguide"))?.glyph)
+        assertEquals(R.drawable.ic_recordings, styleFor(app("Recordings", "com.sony.dtv.titlelist"))?.glyph)
+        assertEquals(R.drawable.ic_mirroring, styleFor(app("Mirroring", "com.sony.dtv.screenmirroring"))?.glyph)
+        // An input whose id happens to say "timer" is still an input.
+        assertEquals(R.drawable.ic_input, styleFor(AppEntry("HDMI", "input:timer", Intent(), R.drawable.ic_input))?.glyph)
+    }
 }

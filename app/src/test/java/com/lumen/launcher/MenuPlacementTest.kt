@@ -29,4 +29,11 @@ class MenuPlacementTest {
         val top = placeBeside(100, 400, 500, w = 600, h = 2000, screenW = 1920, screenH = 1080, gap = 40, margin = 64).second
         assertEquals(64, top)
     }
+
+    @Test
+    fun aMenuThatFitsExactlyStillOpensRight() {
+        val lastFit = 1920 - 64 - 600 - 40
+        assertEquals(lastFit + 40, place(start = lastFit - 300, end = lastFit, top = 200).first)
+        assertEquals(lastFit - 299 - 40 - 600, place(start = lastFit - 299, end = lastFit + 1, top = 200).first)
+    }
 }
