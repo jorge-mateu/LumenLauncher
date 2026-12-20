@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+
+# Lumen Launcher
+# Copyright (C) 2026 Jorge Mateu
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 # Compare home-screen apps on the same TV without stopping them (a force-stop would also switch
 # off their accessibility service). Measures what the user feels:
 #   home_cpu_ms - CPU the launcher burns when you come back to it from another app (5 runs, median).

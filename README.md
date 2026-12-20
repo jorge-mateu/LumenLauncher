@@ -43,6 +43,7 @@ Needs JDK 17 or later and the Android SDK (`sdk.dir` in `local.properties`).
 
 ```
 ./gradlew test                  # unit tests
+./gradlew ktlintCheck detekt    # style and static analysis
 ./gradlew assembleTclRelease    # or assembleSonyRelease, assembleStickRelease, assembleFiretvRelease
 ```
 

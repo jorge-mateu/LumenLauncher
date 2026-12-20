@@ -1,3 +1,20 @@
+/*
+ * Lumen Launcher
+ * Copyright (C) 2026 Jorge Mateu
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.lumen.launcher
 
 import android.Manifest
@@ -6,8 +23,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Handler
-import android.provider.Settings
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
@@ -23,9 +40,10 @@ class BackToHomeService : AccessibilityService() {
     private var foreground: String? = null
     private var lastReaction = 0L
     private var lastOtherKey = 0L
-    private val bar by lazy {
+    private val barHolder = lazy {
         DockBar(this) { runCatching { startActivity(Intent(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
+    private val bar by barHolder
     private var barOver: String? = null // the app the dock bar was opened over
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
@@ -69,17 +87,19 @@ class BackToHomeService : AccessibilityService() {
             bar.stay()
             val action = barAction(e.keyCode, bar.shown, launcherShown, !shownDock?.first.isNullOrEmpty())
             // Both halves of the key are taken; the bar moves on the release.
-            if (action != BarAction.NONE && e.action == KeyEvent.ACTION_UP) when (action) {
-                BarAction.OPEN -> {
-                    barOver = foreground
-                    bar.show()
+            if (action != BarAction.NONE && e.action == KeyEvent.ACTION_UP) {
+                when (action) {
+                    BarAction.OPEN -> {
+                        barOver = foreground
+                        bar.show()
+                    }
+                    BarAction.CLOSE -> bar.hide()
+                    BarAction.HOME -> {
+                        bar.hide()
+                        performGlobalAction(GLOBAL_ACTION_HOME)
+                    }
+                    BarAction.NONE -> Unit
                 }
-                BarAction.CLOSE -> bar.hide()
-                BarAction.HOME -> {
-                    bar.hide()
-                    performGlobalAction(GLOBAL_ACTION_HOME)
-                }
-                BarAction.NONE -> Unit
             }
             if (action != BarAction.NONE) return true
         }
@@ -126,17 +146,19 @@ class BackToHomeService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         handler.removeCallbacks(replaceFireTvHome) // no more window events would stop it
+        if (barHolder.isInitialized()) bar.dismiss() // its window and its 30 s timer belong to this binding
         connected = false
         remember(this, wanted = false)
         return super.onUnbind(intent)
     }
 
     companion object {
-        private fun prefs(c: Context) =
-            c.createDeviceProtectedStorageContext().getSharedPreferences("back_service", Context.MODE_PRIVATE)
+        private fun prefs(c: Context) = c.createDeviceProtectedStorageContext().getSharedPreferences("back_service", Context.MODE_PRIVATE)
 
         // commit, not apply: after an unbind the process may be killed straight away.
-        private fun remember(c: Context, wanted: Boolean) { prefs(c).edit().putBoolean("wanted", wanted).commit() }
+        private fun remember(c: Context, wanted: Boolean) {
+            prefs(c).edit().putBoolean("wanted", wanted).commit()
+        }
 
         /**
          * Android removes an app's accessibility service from the enabled list when the app is
@@ -159,6 +181,8 @@ class BackToHomeService : AccessibilityService() {
                 enabled = withoutService(enabled, c.packageName, cls)
                 Settings.Secure.putString(c.contentResolver, key, enabled)
                 Thread.sleep(REBIND_GAP_MS) // written back at once, the system saw no change and left it unbound
+                // Read again: a service switched on or off during the wait must not be undone.
+                enabled = withoutService(Settings.Secure.getString(c.contentResolver, key), c.packageName, cls)
             }
             Settings.Secure.putString(c.contentResolver, key, withService(enabled, "${c.packageName}/$cls"))
             Settings.Secure.putInt(c.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
@@ -178,16 +202,23 @@ class BackToHomeService : AccessibilityService() {
         // Only the home screen: search and other screens of the Amazon launcher keep working.
         fun isFireTvHome(cls: CharSequence?) = cls?.startsWith("$FIRE_TV_LAUNCHER.ui.HomeActivity") == true
         const val FIRE_TV_LAUNCHER = "com.amazon.tv.launcher"
-        @Volatile var connected = false // the system has this service bound
-        @Volatile var launcherShown = false // set by MainActivity: window events can't tell hidden from shown
+
+        // The system has this service bound.
+        @Volatile var connected = false
+
+        // Set by MainActivity: window events can't tell hidden from shown.
+        @Volatile var launcherShown = false
+
         // Set by MainActivity when the user opens Amazon's launcher from here, cleared on return.
         @Volatile var amazonHomeWanted = false
 
         const val WAIT_MS = 500L
         const val REBIND_GAP_MS = 1000L
         const val PRIME_VIDEO = "com.amazon.amazonvideo.livingroom"
+
         // Recent keys are the sign that Back is closing a banner or menu. A channel banner stays about 5 s.
         const val MENU_MS = 5000L
+
         // Live TV apps where Back never leaves. Their window changes say nothing: Sony's sends none,
         // TCL's answers every Back with its info bar. So only recent keys count there.
         val LIVE_TV = setOf("com.sony.dtv.tvx", "com.tcl.tv")
@@ -204,8 +235,9 @@ class BackToHomeService : AccessibilityService() {
             else -> BarAction.NONE
         }
 
-        fun shouldGoHome(pressedIn: String?, nowIn: String?, pressedAt: Long, lastReaction: Long, lastOtherKey: Long) =
-            pressedIn == nowIn && pressedIn in DEAD_ENDS && (pressedIn in LIVE_TV || lastReaction < pressedAt) &&
-                pressedAt - lastOtherKey >= MENU_MS
+        fun shouldGoHome(pressedIn: String?, nowIn: String?, pressedAt: Long, lastReaction: Long, lastOtherKey: Long) = pressedIn == nowIn &&
+            pressedIn in DEAD_ENDS &&
+            (pressedIn in LIVE_TV || lastReaction < pressedAt) &&
+            pressedAt - lastOtherKey >= MENU_MS
     }
 }

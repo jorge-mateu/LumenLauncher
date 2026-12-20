@@ -1,0 +1,6 @@
+# On top of detekt's defaults (buildUponDefaultConfig).
+style:
+  MaxLineLength:
+    maxLineLength: 170 # same as .editorconfig
+  MagicNumber:
+    active: false # sizes in dp, colours and key timings sit where they are used, each with its reason

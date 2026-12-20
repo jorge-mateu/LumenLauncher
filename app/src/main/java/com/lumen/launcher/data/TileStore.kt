@@ -1,4 +1,21 @@
-package com.lumen.launcher
+/*
+ * Lumen Launcher
+ * Copyright (C) 2026 Jorge Mateu
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.lumen.launcher.data
 
 import android.content.Context
 import android.content.Intent
@@ -6,28 +23,37 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.util.DisplayMetrics
+import com.lumen.launcher.R
+import com.lumen.launcher.domain.AppEntry
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.stream.Collectors
 
+/**
+ * Tile artwork decoded ahead of drawing: a TV banner, or an icon when the app has none.
+ * [tag] names where the art came from (a cache file, "glyph", "icon"); two loads that produce
+ * the same tags drew the same thing, which is how a redraw is skipped.
+ */
+class TileArt(val banner: Bitmap?, val icon: Drawable?, val glyph: Bitmap? = null, val tag: String = "")
+
 /** One snapshot line: what a tile needs to be drawn again without asking the system. */
 data class SnapshotRow(val key: String, val label: String, val uri: String, val kind: String, val tag: String) {
-    fun toLine() = listOf(key, label.replace('\t', ' ').replace('\n', ' '), uri, kind, tag).joinToString("\t")
+    fun toLine() = listOf(key, label.replace('\t', ' ').replace('\n', ' ').replace('\r', ' '), uri, kind, tag).joinToString("\t")
 
     companion object {
         /** Null for a line with fields missing: the reader then takes the whole snapshot as unusable. */
-        fun parse(line: String): SnapshotRow? =
-            line.split('\t').takeIf { it.size >= 5 }?.let { SnapshotRow(it[0], it[1], it[2], it[3], it[4]) }
+        fun parse(line: String): SnapshotRow? = line.split('\t').takeIf { it.size >= 5 }?.let { SnapshotRow(it[0], it[1], it[2], it[3], it[4]) }
     }
 }
 
 /**
  * What the home screen keeps on disk in [store] to draw itself without asking the system: each
  * tile's finished artwork, [artWidth] pixels wide (a focused tile), and the list of tiles last shown.
+ * [glyphFor] gives the glyph of a tile the home screen draws itself, which needs no artwork from here.
  */
-class TileStore(private val context: Context, store: Context, private val artWidth: Int) {
+class TileStore(private val context: Context, store: Context, private val artWidth: Int, private val glyphFor: (AppEntry) -> Bitmap?) {
     fun loadArt(app: AppEntry): TileArt {
-        styleFor(app)?.let { return TileArt(null, null, context.crispGlyph(it.glyph), TAG_GLYPH) } // drawn by us
+        glyphFor(app)?.let { return TileArt(null, null, it, TAG_GLYPH) }
         // The finished tile bitmap is kept on disk, named after the app's last update, so an
         // unchanged app costs one small file read instead of decoding its full-size banner.
         val file = runCatching {
@@ -35,8 +61,8 @@ class TileStore(private val context: Context, store: Context, private val artWid
             File(tileCache, "${app.packageName}-$updated-${artWidth}x${artWidth * 173 / 306}.raw")
         }.getOrNull()
         if (file != null) readTile(file)?.let { return TileArt(it, null, tag = file.name) }
-        val banner = runCatching { hiResBanner(app.intent) }.getOrNull()
-            ?: runCatching { context.packageManager.getActivityBanner(app.intent) }.getOrNull()
+        val banner = runCatching { hiResBanner(app.intent()) }.getOrNull()
+            ?: runCatching { context.packageManager.getActivityBanner(app.intent()) }.getOrNull()
         if (banner != null) {
             val bitmap = rasterize(banner)
             val saved = file?.takeIf {
@@ -62,7 +88,7 @@ class TileStore(private val context: Context, store: Context, private val artWid
         Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(ByteBuffer.wrap(bytes)) }
     }.getOrNull()
 
-    private fun appIcon(app: AppEntry): Drawable = runCatching { context.packageManager.getActivityIcon(app.intent) }
+    private fun appIcon(app: AppEntry): Drawable = runCatching { context.packageManager.getActivityIcon(app.intent()) }
         .getOrDefault(context.packageManager.defaultActivityIcon)
 
     private val tileCache = File(store.cacheDir, "tiles")
@@ -76,9 +102,14 @@ class TileStore(private val context: Context, store: Context, private val artWid
                 app.iconRes == R.drawable.ic_input -> "hdmi"
                 else -> "av"
             }
-            SnapshotRow(app.packageName, app.label, app.intent.toUri(Intent.URI_INTENT_SCHEME), kind, art[app.packageName]?.tag.orEmpty()).toLine()
+            SnapshotRow(app.packageName, app.label, app.launch, kind, art[app.packageName]?.tag.orEmpty()).toLine()
         }
-        if (!snapshotFile.exists() || snapshotFile.readText() != text) snapshotFile.writeText(text)
+        if (!snapshotFile.exists() || snapshotFile.readText() != text) {
+            // Written aside and renamed: two loads finishing together, or a kill mid-write, leave a whole file.
+            val tmp = File(snapshotFile.path + ".tmp")
+            tmp.writeText(text)
+            check(tmp.renameTo(snapshotFile))
+        }
     }
 
     /** Null when there is no usable snapshot (first run, cleared cache, unreadable line). */
@@ -90,14 +121,14 @@ class TileStore(private val context: Context, store: Context, private val artWid
                 "av" -> R.drawable.ic_input_av
                 else -> 0
             }
-            AppEntry(row.label, row.key, Intent.parseUri(row.uri, Intent.URI_INTENT_SCHEME), icon)
+            AppEntry(row.label, row.key, row.uri, icon)
         }
         val art = apps.indices.toList().parallelStream().map { i ->
             val app = apps[i]
             val tag = rows[i].tag
-            val style = styleFor(app)
+            val glyph = glyphFor(app)
             app.packageName to when {
-                style != null -> TileArt(null, null, context.crispGlyph(style.glyph), TAG_GLYPH)
+                glyph != null -> TileArt(null, null, glyph, TAG_GLYPH)
                 tag == TAG_ICON -> TileArt(null, appIcon(app), tag = TAG_ICON)
                 // A missing cache file shows the icon until the full load brings the banner back.
                 else -> readTile(File(tileCache, tag))?.let { TileArt(it, null, tag = tag) }

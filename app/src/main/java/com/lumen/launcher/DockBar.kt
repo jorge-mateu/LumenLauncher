@@ -1,3 +1,20 @@
+/*
+ * Lumen Launcher
+ * Copyright (C) 2026 Jorge Mateu
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
 package com.lumen.launcher
 
 import android.accessibilityservice.AccessibilityService
@@ -13,6 +30,9 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import com.lumen.launcher.data.TileArt
+import com.lumen.launcher.data.intent
+import com.lumen.launcher.domain.AppEntry
 
 /** What a key press does to the [DockBar]. */
 enum class BarAction { NONE, OPEN, CLOSE, HOME }
@@ -64,7 +84,7 @@ class DockBar(private val service: AccessibilityService, private val open: (Inte
                 onFocusChangeListener = scaleOnFocus(1.15f) // as on the home screen
                 setOnClickListener {
                     hide()
-                    open(app.intent)
+                    runCatching { app.intent() }.onSuccess(open)
                 }
             }
             row.addView(tile, LinearLayout.LayoutParams(tileWidth, tileHeight).apply { if (i > 0) marginStart = gap })
@@ -79,13 +99,18 @@ class DockBar(private val service: AccessibilityService, private val open: (Inte
             translationY = height.toFloat()
         }
         val params = WindowManager.LayoutParams(
-            MATCH_PARENT, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT,
+            MATCH_PARENT,
+            height,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            // NOT_TOUCH_MODAL: a pointer (air mouse) still reaches the app above the bar.
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.BOTTOM
             title = "Lumen dock bar"
         }
-        wm.addView(panel, params)
+        // The service may be on its way out (unbinding): no window then, rather than a crash inside its key callback.
+        if (runCatching { wm.addView(panel, params) }.isFailure) return
         bar = panel
         row.getChildAt(0).requestFocus()
         stay()
@@ -98,6 +123,14 @@ class DockBar(private val service: AccessibilityService, private val open: (Inte
         panel.removeCallbacks(idle)
         panel.animate().translationY(panel.height.toFloat()).setDuration(SLIDE_MS).setInterpolator(easeOut)
             .withEndAction { runCatching { wm.removeView(panel) } }.start()
+    }
+
+    /** Takes the bar away at once, with no animation: the service is being unbound. */
+    fun dismiss() {
+        val panel = bar ?: return
+        bar = null
+        panel.removeCallbacks(idle)
+        runCatching { wm.removeViewImmediate(panel) }
     }
 
     private companion object {

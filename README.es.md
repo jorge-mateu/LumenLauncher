@@ -44,6 +44,7 @@ Hace falta JDK 17 o superior y el SDK de Android (`sdk.dir` en `local.properties
 
 ```
 ./gradlew test                  # tests unitarios
+./gradlew ktlintCheck detekt    # estilo y análisis estático
 ./gradlew assembleTclRelease    # o assembleSonyRelease, assembleStickRelease, assembleFiretvRelease
 ```
 

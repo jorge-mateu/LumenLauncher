@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+
+# Lumen Launcher
+# Copyright (C) 2026 Jorge Mateu
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 # Fire TV only: makes Home open Lumen in about 1 s instead of 5.
 # Fire OS sends Home to Amazon's launcher, then Android holds back other apps' starts for ~5 s.
 # The shell user is exempt, but Fire OS 7.6 refuses adb connections from the TV itself, so no app

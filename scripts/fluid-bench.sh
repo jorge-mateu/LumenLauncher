@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+
+# Lumen Launcher
+# Copyright (C) 2026 Jorge Mateu
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 # How smoothly focus moves, as the screen shows it: the times SurfaceFlinger presented the
 # launcher's frames while the remote moves 6 right and 6 left. `dumpsys gfxinfo` is not enough:
 # it calls a frame janky past 16.7 ms, and on a 50 Hz panel every frame takes about 20.

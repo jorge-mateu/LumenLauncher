@@ -1,0 +1,24 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:BackToHomeService.kt:BackToHomeService$FIRE_TV &amp;&amp; e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &amp;&amp; isFireTvHome(e.className) &amp;&amp; !amazonHomeWanted</ID>
+    <ID>CyclomaticComplexMethod:BackToHomeService.kt:BackToHomeService$override fun onKeyEvent: Boolean</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun showMenu</ID>
+    <ID>EmptyFunctionBlock:BackToHomeService.kt:BackToHomeService${}</ID>
+    <ID>LongMethod:MainActivity.kt:MainActivity$private fun showMenu</ID>
+    <ID>LoopWithTooManyJumpStatements:MainActivity.kt:MainActivity.&lt;no name provided&gt;$for</ID>
+    <ID>ReturnCount:BackToHomeService.kt:BackToHomeService$override fun onAccessibilityEvent</ID>
+    <ID>ReturnCount:BackToHomeService.kt:BackToHomeService$override fun onKeyEvent: Boolean</ID>
+    <ID>ReturnCount:BackToHomeService.kt:BackToHomeService.Companion$fun restoreAfterForceStop</ID>
+    <ID>ReturnCount:DockBar.kt:DockBar$fun show</ID>
+    <ID>ReturnCount:HomeScrollView.kt:HomeScrollView$private fun targetFor: Int</ID>
+    <ID>ReturnCount:MainActivity.kt:MainActivity$override fun dispatchKeyEvent: Boolean</ID>
+    <ID>ReturnCount:TileStore.kt:TileStore$fun loadArt: TileArt</ID>
+    <ID>ReturnCount:TileStore.kt:TileStore$private fun hiResBanner: Drawable?</ID>
+    <ID>StringShouldBeRawString:SnapshotRowTest.kt:SnapshotRowTest$"input:hdmi1\tHDMI 1\tintent:x\thdmi\t"</ID>
+    <ID>SwallowedException:MainActivity.kt:MainActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MainActivity.kt:MainActivity$e: Exception</ID>
+    <ID>TooManyFunctions:MainActivity.kt:MainActivity : Activity</ID>
+  </CurrentIssues>
+</SmellBaseline>

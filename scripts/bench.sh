@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+
+# Lumen Launcher
+# Copyright (C) 2026 Jorge Mateu
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 # Cold-start benchmark on a connected Android TV.
 # Usage: scripts/bench.sh <device> <apk> [runs]   e.g. scripts/bench.sh 192.168.1.X:5555 app/build/outputs/apk/debug/app-debug.apk 5
 set -euo pipefail

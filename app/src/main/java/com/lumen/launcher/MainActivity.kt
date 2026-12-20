@@ -1,60 +1,75 @@
-package com.lumen.launcher
+/*
+ * Lumen Launcher
+ * Copyright (C) 2026 Jorge Mateu
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
 
+package com.lumen.launcher
 
 import android.app.Activity
 import android.app.Dialog
 import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.IntentFilter
-import android.view.Gravity
-import android.view.KeyEvent
-import android.view.LayoutInflater
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
-import android.os.UserManager
 import android.os.SystemClock
-import android.util.Log
+import android.os.UserManager
 import android.provider.Settings
-import android.graphics.Rect
 import android.text.TextUtils
+import android.util.Log
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewTreeObserver
-import android.view.animation.DecelerateInterpolator
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.ViewTreeObserver
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.lumen.launcher.data.InstalledApps
+import com.lumen.launcher.data.PrefsChoices
+import com.lumen.launcher.data.TileArt
+import com.lumen.launcher.data.TileStore
+import com.lumen.launcher.data.intent
+import com.lumen.launcher.domain.AppEntry
+import com.lumen.launcher.domain.ArrangeHome
+import com.lumen.launcher.domain.Choices
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.io.File
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.stream.Collectors
-
-/** Tile artwork decoded ahead of drawing: a TV banner, or an icon when the app has none. */
-/**
- * [tag] names where the art came from (a cache file, "glyph", "icon"); two loads that produce
- * the same tags drew the same thing, which is how a redraw is skipped.
- */
-class TileArt(val banner: Bitmap?, val icon: Drawable?, val glyph: Bitmap? = null, val tag: String = "")
 
 /**
  * Top-left corner for a [w]×[h] menu beside an anchor spanning [start]..[end] with its top at
@@ -109,7 +124,8 @@ internal fun FrameLayout.showArt(app: AppEntry, art: TileArt?, nameInside: Boole
     val style = styleFor(app)
     if (style != null) {
         background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(style.top, style.bottom),
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(style.top, style.bottom),
         ).apply { cornerRadius = corner }
         inflater.inflate(R.layout.tile_styled, this)
         findViewById<ImageView>(R.id.icon).setImageBitmap(art?.glyph ?: context.crispGlyph(style.glyph))
@@ -137,14 +153,15 @@ internal fun FrameLayout.showArt(app: AppEntry, art: TileArt?, nameInside: Boole
 }
 
 class MainActivity : Activity() {
-    private lateinit var favorites: PackageSet
-    private lateinit var hidden: PackageSet
+    // Wired by hand: three objects do not pay for an injection library on a TV's processor.
+    private lateinit var choices: Choices
+    private lateinit var arrange: ArrangeHome
+    private val apps by lazy { InstalledApps(this) }
     private var hiddenApps = emptyList<AppEntry>() // for the "show again" menu, sorted by label
     private lateinit var clock: TextView
     private lateinit var dock: LinearLayout
     private lateinit var rows: LinearLayout
     private var shownApps: Pair<List<String>, List<String>>? = null
-    private lateinit var appOrder: AppOrder
     private var dockApps = mutableListOf<AppEntry>()
     private var gridApps = mutableListOf<AppEntry>()
     private var tileArt: Map<String, TileArt> = emptyMap()
@@ -160,10 +177,12 @@ class MainActivity : Activity() {
     /** Boot timeline marks: milliseconds since the TV was switched on, read by scripts/boot-bench.sh. */
     private fun mark(name: String, at: Long = SystemClock.elapsedRealtime()) = Log.i(TAG, "BOOT $name=$at")
     private var snapshotTried = false
+
     // Coming back to the home screen should cost nothing when nothing changed: the app list is
     // reloaded only when the system reports a package change (or every APPS_MAX_AGE_MS, for TV
     // input names).
     private var appsSeq = -1 // package-change sequence of the last full app load; -1 = none yet
+    private val refreshGen = java.util.concurrent.atomic.AtomicInteger() // counts refreshApps calls
     private var appsLoadedAt = 0L
     private var contrastApplied: Boolean? = null
     private var shownGlyph = 0
@@ -194,19 +213,24 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.root).background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(
-                0xFFA2D6F5.toInt(), 0xFFB5DAF1.toInt(), 0xFFD1D6D8.toInt(),
-                0xFFF2BB9A.toInt(), 0xFFF6ACA5.toInt(), 0xFFEBA8E7.toInt(),
+                0xFFA2D6F5.toInt(),
+                0xFFB5DAF1.toInt(),
+                0xFFD1D6D8.toInt(),
+                0xFFF2BB9A.toInt(),
+                0xFFF6ACA5.toInt(),
+                0xFFEBA8E7.toInt(),
             ),
         )
         if (unlocked) migrateToDeviceStorage() else registerUnlockReceiver()
         io.execute { BackToHomeService.restoreAfterForceStop(this) } // the launcher restarts right after a force-stop
         // Before unlock the system binds no service yet: only check on an ordinary start.
-        if (unlocked) handler.postDelayed({
-            if (!isDestroyed) Thread { BackToHomeService.restoreAfterForceStop(applicationContext, rebind = true) }.start()
-        }, 3000)
-        favorites = PackageSet(store, "favorites")
-        hidden = PackageSet(store, "hidden")
-        appOrder = AppOrder(store)
+        if (unlocked) {
+            handler.postDelayed({
+                if (!isDestroyed) Thread { BackToHomeService.restoreAfterForceStop(applicationContext, rebind = true) }.start()
+            }, 3000)
+        }
+        choices = PrefsChoices(store)
+        arrange = ArrangeHome(choices)
         clock = findViewById(R.id.clock)
         dock = findViewById(R.id.dock)
         rows = findViewById(R.id.rows)
@@ -214,9 +238,15 @@ class MainActivity : Activity() {
             setOnClickListener {
                 // Fire OS: ACTION_SETTINGS opens Amazon's home screen on its settings tab, under an ad
                 // banner; this is the plain settings menu that Amazon's own Home long-press menu opens.
-                val fireOs = if (!FIRE_TV) null else Intent(Intent.ACTION_MAIN).setClassName(
-                    BackToHomeService.FIRE_TV_LAUNCHER, "${BackToHomeService.FIRE_TV_LAUNCHER}.ui.MainSettingsActivity")
-                    .takeIf { packageManager.resolveActivity(it, 0) != null }
+                val fireOs = if (!FIRE_TV) {
+                    null
+                } else {
+                    Intent(Intent.ACTION_MAIN).setClassName(
+                        BackToHomeService.FIRE_TV_LAUNCHER,
+                        "${BackToHomeService.FIRE_TV_LAUNCHER}.ui.MainSettingsActivity",
+                    )
+                        .takeIf { packageManager.resolveActivity(it, 0) != null }
+                }
                 open(fireOs ?: Intent(Settings.ACTION_SETTINGS))
             }
         }
@@ -249,7 +279,8 @@ class MainActivity : Activity() {
             }
         }
         resumedAt = t0
-        val appsChanged = appsSeq < 0 || packageManager.getChangedPackages(appsSeq) != null ||
+        val appsChanged = appsSeq < 0 ||
+            packageManager.getChangedPackages(appsSeq) != null ||
             t0 - appsLoadedAt > APPS_MAX_AGE_MS
         if (appsChanged) refreshApps(t0) // picks up installs/uninstalls without a background receiver
         applyContrast()
@@ -336,60 +367,66 @@ class MainActivity : Activity() {
 
     /** Loads the app list and decodes every tile's artwork off the main thread, then draws. */
     private fun refreshApps(t0: Long = SystemClock.elapsedRealtime()) {
-        val pinned = favorites.get()
-        val order = appOrder.get()
-        val hiddenKeys = hidden.get()
         val useSnapshot = !snapshotTried
         snapshotTried = true
+        // A pin, a hide or the unlock can start a load while another is still running. Only the
+        // newest may save and draw: the older one read the older choices and could finish last.
+        val gen = refreshGen.incrementAndGet()
         io.execute {
             // Fast path: draw what was on screen last time, straight from disk, before asking the
             // system anything. The full load below then corrects it only if something changed.
             val snapStart = SystemClock.elapsedRealtime()
-            if (useSnapshot) tileStore.readSnapshot().also { Log.i(TAG, "BENCH snapshot_ms=${SystemClock.elapsedRealtime() - snapStart}") }?.let { (apps, art) ->
-                val (favs, rest) = splitApps(apps, pinned, order, hiddenKeys)
-                val withInputs = hasInputs(apps, hiddenKeys)
-                val posted = SystemClock.elapsedRealtime()
-                val render = Runnable {
-                    if (!isDestroyed) {
-                        val start = SystemClock.elapsedRealtime()
-                        showSources(withInputs)
-                        renderApps(favs, rest, art)
-                        Log.i(TAG, "BENCH ui_wait_ms=${start - posted} render_ms=${SystemClock.elapsedRealtime() - start}")
+            if (useSnapshot) {
+                tileStore.readSnapshot().also { Log.i(TAG, "BENCH snapshot_ms=${SystemClock.elapsedRealtime() - snapStart}") }?.let { (saved, art) ->
+                    val home = arrange(saved)
+                    val posted = SystemClock.elapsedRealtime()
+                    val render = Runnable {
+                        if (!isDestroyed) {
+                            val start = SystemClock.elapsedRealtime()
+                            showSources(home.hasInputs)
+                            renderApps(home.dock, home.grid, art)
+                            Log.i(TAG, "BENCH ui_wait_ms=${start - posted} render_ms=${SystemClock.elapsedRealtime() - start}")
+                        }
                     }
+                    // After a restart the boot animation still covers the screen for 4 s or more once this
+                    // activity is idle: go idle first, draw the tiles right after.
+                    runOnUiThread { if (!unlocked && !idleSeen) afterIdle = render else render.run() }
                 }
-                // After a restart the boot animation still covers the screen for 4 s or more once this
-                // activity is idle: go idle first, draw the tiles right after.
-                runOnUiThread { if (!unlocked && !idleSeen) afterIdle = render else render.run() }
             }
             // Before unlock the system lists only part of the apps and inputs: checking now would
             // replace a good snapshot with a nearly empty grid. The unlock receiver runs it later.
             if (!unlocked) return@execute
-            // TV inputs come from a different system service: query them alongside the apps.
             val seq = packageManager.getChangedPackages(0)?.sequenceNumber ?: 0 // before listing: no change is missed
-            // Common pool, not io: this join must not wait behind other io work.
-            val inputs = CompletableFuture.supplyAsync { loadInputs(this) }
-            val all = loadApps(this) + inputs.join()
-            val (favs, rest) = splitApps(all, pinned, order, hiddenKeys)
-            val hiddenNow = all.filter { it.packageName in hiddenKeys }.sortedBy { it.label.lowercase() }
+            val all = apps.installed()
+            val shown = arrange(all).run { dock + grid }
             val listed = SystemClock.elapsedRealtime()
+            if (gen != refreshGen.get()) return@execute // a newer load is on its way: skip the decoding
             // Common fork-join pool: the calling thread joins in, so this cannot starve `io`.
-            val art = (favs + rest).parallelStream()
+            val art = shown.parallelStream()
                 .map { it.packageName to tileStore.loadArt(it) }
                 .collect(Collectors.toList())
                 .toMap()
             val decoded = SystemClock.elapsedRealtime()
-            tileStore.writeSnapshot(favs + rest, art)
+            if (gen != refreshGen.get()) return@execute
+            tileStore.writeSnapshot(shown, art)
             runOnUiThread {
+                if (gen != refreshGen.get()) return@runOnUiThread
                 val drawStart = SystemClock.elapsedRealtime()
-                hiddenApps = hiddenNow
+                // Arranged again, by the choices as they are now: a tile hidden or moved while this
+                // load ran changed them without starting a load, and must not come back.
+                val home = arrange(all)
+                hiddenApps = home.hidden
                 appsSeq = seq
                 appsLoadedAt = SystemClock.elapsedRealtime()
-                showSources(hasInputs(all, hiddenKeys))
-                if (!isDestroyed) renderApps(favs, rest, art)
+                showSources(home.hasInputs)
+                if (!isDestroyed) renderApps(home.dock, home.grid, art)
                 val now = SystemClock.elapsedRealtime()
                 // Startup timings, read by scripts/bench.sh.
-                Log.i(TAG, "BENCH apps_ms=${now - t0} list_ms=${listed - t0} art_ms=${decoded - listed} " +
-                    "wait_ms=${drawStart - decoded} draw_ms=${now - drawStart} tiles=${tiles.size}")
+                Log.i(
+                    TAG,
+                    "BENCH apps_ms=${now - t0} list_ms=${listed - t0} art_ms=${decoded - listed} " +
+                        "wait_ms=${drawStart - decoded} draw_ms=${now - drawStart} tiles=${tiles.size}",
+                )
             }
         }
     }
@@ -428,7 +465,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private val tileStore by lazy { TileStore(this, store, (tileWidth * TILE_FOCUS_SCALE).toInt()) }
+    private val tileStore by lazy {
+        TileStore(this, store, (tileWidth * TILE_FOCUS_SCALE).toInt()) { app -> styleFor(app)?.let { crispGlyph(it.glyph) } }
+    }
 
     private val tileWidth by lazy {
         (resources.displayMetrics.widthPixels - 2 * dp(54) - (COLUMNS - 1) * dp(GAP)) / COLUMNS
@@ -467,13 +506,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun fill(
-        container: LinearLayout,
-        apps: List<AppEntry>,
-        art: Map<String, TileArt>,
-        tileWidth: Int,
-        inDock: Boolean,
-    ) {
+    private fun fill(container: LinearLayout, apps: List<AppEntry>, art: Map<String, TileArt>, tileWidth: Int, inDock: Boolean) {
         container.removeAllViews()
         val chunks = apps.chunked(COLUMNS)
         chunks.forEachIndexed { rowIndex, chunk ->
@@ -504,7 +537,7 @@ class MainActivity : Activity() {
             contentDescription = app.label
             setBackgroundResource(R.drawable.tile_bg)
             elevation = 0f // shadow only on the focused tile (translationZ): resting shadows on every tile halved the smooth frames at 1080p
-            setOnClickListener { open(app.intent) }
+            setOnClickListener { open(app) }
             // Selection contour, or the ring that marks the tile being moved.
             foreground = getDrawable(if (app.packageName == moving) R.drawable.move_ring else R.drawable.tile_focus)
             setOnLongClickListener {
@@ -529,7 +562,7 @@ class MainActivity : Activity() {
     }
 
     private fun pickSource() {
-        val inputs = loadInputs(this).sortedBy { it.label.lowercase() }
+        val inputs = apps.inputs().sortedBy { it.label.lowercase() }
         if (inputs.isEmpty()) {
             Toast.makeText(this, R.string.no_sources, Toast.LENGTH_SHORT).show()
             return
@@ -537,16 +570,19 @@ class MainActivity : Activity() {
         // Anchored under the header buttons.
         showMenu(
             getString(R.string.sources),
-            inputs.map { MenuRow(it.label, it.iconRes) { open(it.intent) } },
-            Gravity.TOP or Gravity.END, x = dp(32), y = dp(76),
+            inputs.map { MenuRow(it.label, it.iconRes) { open(it) } },
+            Gravity.TOP or Gravity.END,
+            x = dp(32),
+            y = dp(76),
         )
     }
 
     private fun tileMenu(app: AppEntry, inDock: Boolean) {
         // Preinstalled apps and TV inputs cannot be removed, so they get no uninstall row.
-        val removable = !app.isInput && runCatching {
-            packageManager.getApplicationInfo(app.packageName, 0).flags and ApplicationInfo.FLAG_SYSTEM == 0
-        }.getOrDefault(false)
+        val removable = !app.isInput &&
+            runCatching {
+                packageManager.getApplicationInfo(app.packageName, 0).flags and ApplicationInfo.FLAG_SYSTEM == 0
+            }.getOrDefault(false)
         showMenu(
             app.label,
             listOfNotNull(
@@ -556,12 +592,12 @@ class MainActivity : Activity() {
                     redrawApps(focus = app.packageName)
                 },
                 MenuRow(getString(if (inDock) R.string.unpin else R.string.pin)) {
-                    favorites.toggle(app.packageName) // the tile changing place is the feedback
+                    choices.toggleFavorite(app.packageName) // the tile changing place is the feedback
                     focusAfterRender = app.packageName
                     refreshApps()
                 },
                 MenuRow(getString(R.string.hide)) {
-                    hidden.toggle(app.packageName)
+                    choices.toggleHidden(app.packageName)
                     // Drop the tile from what is on screen: no reload, focus stays in place.
                     val list = if (inDock) dockApps else gridApps
                     val i = list.indexOfFirst { it.packageName == app.packageName }
@@ -571,9 +607,13 @@ class MainActivity : Activity() {
                 },
                 if (hiddenApps.isNotEmpty()) MenuRow(getString(R.string.hidden_apps, hiddenApps.size)) { showHidden() } else null,
                 // The system asks for confirmation; the tile disappears on return (onResume reloads).
-                if (removable) MenuRow(getString(R.string.uninstall), destructive = true) {
-                    open(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
-                } else null,
+                if (removable) {
+                    MenuRow(getString(R.string.uninstall), destructive = true) {
+                        open(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")))
+                    }
+                } else {
+                    null
+                },
             ),
             Gravity.CENTER,
             anchor = tiles[app.packageName],
@@ -585,7 +625,7 @@ class MainActivity : Activity() {
         getString(R.string.show_again),
         hiddenApps.map { app ->
             MenuRow(app.label, app.iconRes) {
-                hidden.toggle(app.packageName)
+                choices.toggleHidden(app.packageName)
                 hiddenApps = hiddenApps - app
                 focusAfterRender = app.packageName
                 refreshApps()
@@ -594,12 +634,7 @@ class MainActivity : Activity() {
         Gravity.CENTER,
     )
 
-    private class MenuRow(
-        val label: String,
-        val iconRes: Int = 0,
-        val destructive: Boolean = false,
-        val action: () -> Unit,
-    )
+    private class MenuRow(val label: String, val iconRes: Int = 0, val destructive: Boolean = false, val action: () -> Unit)
 
     /** Floating light panel with one focusable row per choice; with [anchor] it opens beside that view. */
     private fun showMenu(title: String, rows: List<MenuRow>, gravity: Int, x: Int = 0, y: Int = 0, anchor: View? = null) {
@@ -714,7 +749,7 @@ class MainActivity : Activity() {
         val to = from + delta
         if (from < 0 || to !in list.indices) return
         list.add(to, list.removeAt(from))
-        appOrder.set((dockApps + gridApps).map { it.packageName })
+        choices.reorder((dockApps + gridApps).map { it.packageName })
         val before = tiles.mapValues { spotOf(it.value) }
         redrawApps(focus = key)
         slideFrom(before, held = key)
@@ -751,6 +786,9 @@ class MainActivity : Activity() {
             }
         })
     }
+
+    /** A launch URI that cannot be read opens nothing, and says so like any app that is gone. */
+    private fun open(app: AppEntry) = open(runCatching { app.intent() }.getOrDefault(Intent()))
 
     private fun open(intent: Intent) {
         // Opening Amazon's home screen from here is deliberate: let it stay until the user is back.

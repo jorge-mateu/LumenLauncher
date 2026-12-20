@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+
+# Lumen Launcher
+# Copyright (C) 2026 Jorge Mateu
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, version 3.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
 # Install the launcher on a connected Android TV and make it start fast.
 # Usage: scripts/install.sh <device> [apk]   e.g. scripts/install.sh 192.168.1.X:5555
 set -euo pipefail
