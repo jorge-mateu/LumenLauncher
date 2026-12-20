@@ -8,9 +8,9 @@ import android.content.Context
 import android.content.IntentFilter
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.LayoutInflater
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -19,7 +19,6 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.util.DisplayMetrics
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -45,7 +44,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.io.File
-import java.nio.ByteBuffer
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -66,6 +64,76 @@ class TileArt(val banner: Bitmap?, val icon: Drawable?, val glyph: Bitmap? = nul
 internal fun placeBeside(start: Int, end: Int, anchorTop: Int, w: Int, h: Int, screenW: Int, screenH: Int, gap: Int, margin: Int): Pair<Int, Int> {
     val left = if (end + gap + w <= screenW - margin) end + gap else start - gap - w
     return left to anchorTop.coerceIn(margin, maxOf(margin, screenH - margin - h))
+}
+
+private val glyphs = ConcurrentHashMap<Int, Bitmap>() // filled from background threads
+
+/**
+ * A vector glyph rasterised at twice its on-screen size. Drawn straight from the vector it
+ * is cached at rest size and goes soft when the focused tile is scaled up.
+ */
+internal fun Context.crispGlyph(resId: Int): Bitmap = glyphs.getOrPut(resId) {
+    val size = (40 * resources.displayMetrics.density).toInt() * 2
+    Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { bitmap ->
+        getDrawable(resId)!!.mutate().apply {
+            setBounds(0, 0, size, size)
+            draw(Canvas(bitmap))
+        }
+    }
+}
+
+// Ease-out: focus answers the remote at full speed and settles, instead of the default's slow start.
+internal val easeOut = DecelerateInterpolator()
+
+internal fun scaleOnFocus(factor: Float) = View.OnFocusChangeListener { v, focused ->
+    val scale = if (focused) factor else 1f
+    if (Build.VERSION.SDK_INT >= 28) {
+        // The stock shadow is dense enough to read as the tile spilling out under its ring.
+        v.outlineSpotShadowColor = 0x52000000
+        v.outlineAmbientShadowColor = 0x29000000
+    }
+    v.animate().scaleX(scale).scaleY(scale)
+        .translationZ(if (focused) 8 * v.resources.displayMetrics.density else 0f)
+        .setDuration(150).setInterpolator(easeOut).start()
+}
+
+/**
+ * Paints [app]'s artwork into this empty tile: our own glyph tile, its banner, or its icon on a
+ * plain layer, with the name beside the icon when [nameInside]. True when the tile is a glyph
+ * tile, which always carries the name.
+ */
+internal fun FrameLayout.showArt(app: AppEntry, art: TileArt?, nameInside: Boolean): Boolean {
+    val corner = 18 * resources.displayMetrics.density
+    val inflater = LayoutInflater.from(context)
+    val banner = art?.banner
+    val style = styleFor(app)
+    if (style != null) {
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(style.top, style.bottom),
+        ).apply { cornerRadius = corner }
+        inflater.inflate(R.layout.tile_styled, this)
+        findViewById<ImageView>(R.id.icon).setImageBitmap(art?.glyph ?: context.crispGlyph(style.glyph))
+        findViewById<TextView>(R.id.label).text = app.label
+        return true
+    }
+    if (banner != null) {
+        background = RoundedBitmapDrawable(banner, corner)
+    } else {
+        // No TV banner: build the tile as an icon on a plain background layer.
+        inflater.inflate(R.layout.tile_fallback, this)
+        val icon = findViewById<ImageView>(R.id.icon)
+        val name = findViewById<TextView>(R.id.label)
+        setBackgroundResource(R.drawable.tile_fallback_bg)
+        icon.setImageDrawable(art?.icon)
+        val side = (56 * resources.displayMetrics.density).toInt()
+        icon.layoutParams = icon.layoutParams.apply {
+            width = side
+            height = side
+        }
+        // No text inside the icon where the name shows under the tile; the dock has no such label.
+        if (nameInside) name.text = app.label else name.visibility = View.GONE
+    }
+    return false
 }
 
 class MainActivity : Activity() {
@@ -277,7 +345,7 @@ class MainActivity : Activity() {
             // Fast path: draw what was on screen last time, straight from disk, before asking the
             // system anything. The full load below then corrects it only if something changed.
             val snapStart = SystemClock.elapsedRealtime()
-            if (useSnapshot) readSnapshot().also { Log.i(TAG, "BENCH snapshot_ms=${SystemClock.elapsedRealtime() - snapStart}") }?.let { (apps, art) ->
+            if (useSnapshot) tileStore.readSnapshot().also { Log.i(TAG, "BENCH snapshot_ms=${SystemClock.elapsedRealtime() - snapStart}") }?.let { (apps, art) ->
                 val (favs, rest) = splitApps(apps, pinned, order, hiddenKeys)
                 val withInputs = hasInputs(apps, hiddenKeys)
                 val posted = SystemClock.elapsedRealtime()
@@ -306,11 +374,11 @@ class MainActivity : Activity() {
             val listed = SystemClock.elapsedRealtime()
             // Common fork-join pool: the calling thread joins in, so this cannot starve `io`.
             val art = (favs + rest).parallelStream()
-                .map { it.packageName to loadArt(it) }
+                .map { it.packageName to tileStore.loadArt(it) }
                 .collect(Collectors.toList())
                 .toMap()
             val decoded = SystemClock.elapsedRealtime()
-            writeSnapshot(favs + rest, art)
+            tileStore.writeSnapshot(favs + rest, art)
             runOnUiThread {
                 val drawStart = SystemClock.elapsedRealtime()
                 hiddenApps = hiddenNow
@@ -322,133 +390,6 @@ class MainActivity : Activity() {
                 // Startup timings, read by scripts/bench.sh.
                 Log.i(TAG, "BENCH apps_ms=${now - t0} list_ms=${listed - t0} art_ms=${decoded - listed} " +
                     "wait_ms=${drawStart - decoded} draw_ms=${now - drawStart} tiles=${tiles.size}")
-            }
-        }
-    }
-
-    private fun loadArt(app: AppEntry): TileArt {
-        styleFor(app)?.let { return TileArt(null, null, crispGlyph(it.glyph), TAG_GLYPH) } // drawn by us
-        // The finished tile bitmap is kept on disk, named after the app's last update, so an
-        // unchanged app costs one small file read instead of decoding its full-size banner.
-        val file = runCatching {
-            val updated = packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
-            val width = (tileWidth * TILE_FOCUS_SCALE).toInt()
-            File(tileCache, "${app.packageName}-$updated-${width}x${width * 173 / 306}.raw")
-        }.getOrNull()
-        if (file != null) readTile(file)?.let { return TileArt(it, null, tag = file.name) }
-        val banner = runCatching { hiResBanner(app.intent) }.getOrNull()
-            ?: runCatching { packageManager.getActivityBanner(app.intent) }.getOrNull()
-        if (banner != null) {
-            val bitmap = rasterize(banner)
-            val saved = file != null && runCatching {
-                tileCache.mkdirs()
-                tileCache.listFiles { f -> f.name.startsWith(app.packageName + "-") }?.forEach { it.delete() }
-                file.writeBytes(ByteBuffer.allocate(bitmap.byteCount).also(bitmap::copyPixelsToBuffer).array())
-            }.isSuccess
-            return TileArt(bitmap, null, tag = if (saved) file!!.name else TAG_UNCACHED)
-        }
-        return TileArt(null, appIcon(app), tag = TAG_ICON)
-    }
-
-    /**
-     * Tiles are cached as raw pixels, sized by the file name: reading them back is a plain
-     * copy, with none of the decoding a PNG needs. Null if the file is missing or truncated.
-     */
-    private fun readTile(file: File): Bitmap? = runCatching {
-        val (width, height) = file.name.substringAfterLast('-').removeSuffix(".raw").split('x').map(String::toInt)
-        val bytes = file.readBytes()
-        check(bytes.size == width * height * 4)
-        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(ByteBuffer.wrap(bytes)) }
-    }.getOrNull()
-
-    private fun appIcon(app: AppEntry): Drawable = runCatching { packageManager.getActivityIcon(app.intent) }
-        .getOrDefault(packageManager.defaultActivityIcon)
-
-    private val tileCache by lazy { File(store.cacheDir, "tiles") }
-    private val snapshotFile by lazy { File(store.filesDir, "snapshot.tsv") }
-
-    /** One line per tile: key, label, launch intent, kind and art tag. */
-    private fun writeSnapshot(apps: List<AppEntry>, art: Map<String, TileArt>) = runCatching {
-        val text = apps.joinToString("\n") { app ->
-            val kind = when {
-                !app.isInput -> "app"
-                app.iconRes == R.drawable.ic_input -> "hdmi"
-                else -> "av"
-            }
-            listOf(
-                app.packageName,
-                app.label.replace('\t', ' ').replace('\n', ' '),
-                app.intent.toUri(Intent.URI_INTENT_SCHEME),
-                kind,
-                art[app.packageName]?.tag.orEmpty(),
-            ).joinToString("\t")
-        }
-        if (!snapshotFile.exists() || snapshotFile.readText() != text) snapshotFile.writeText(text)
-    }
-
-    /** Null when there is no usable snapshot (first run, cleared cache, unreadable line). */
-    private fun readSnapshot(): Pair<List<AppEntry>, Map<String, TileArt>>? = runCatching {
-        val rows = snapshotFile.readLines().map { it.split('\t') }
-        val apps = rows.map { (key, label, uri, kind) ->
-            val icon = when (kind) {
-                "hdmi" -> R.drawable.ic_input
-                "av" -> R.drawable.ic_input_av
-                else -> 0
-            }
-            AppEntry(label, key, Intent.parseUri(uri, Intent.URI_INTENT_SCHEME), icon)
-        }
-        val art = apps.indices.toList().parallelStream().map { i ->
-            val app = apps[i]
-            val tag = rows[i][4]
-            val style = styleFor(app)
-            app.packageName to when {
-                style != null -> TileArt(null, null, crispGlyph(style.glyph), TAG_GLYPH)
-                tag == TAG_ICON -> TileArt(null, appIcon(app), tag = TAG_ICON)
-                // A missing cache file shows the icon until the full load brings the banner back.
-                else -> readTile(File(tileCache, tag))?.let { TileArt(it, null, tag = tag) }
-                    ?: TileArt(null, appIcon(app), tag = TAG_ICON)
-            }
-        }.collect(Collectors.toList()).toMap()
-        apps to art
-    }.getOrNull()
-
-    /** The app's banner at the highest density it ships, not just the screen's own density. */
-    private fun hiResBanner(intent: Intent): Drawable? {
-        val info = packageManager.resolveActivity(intent, 0)?.activityInfo ?: return null
-        val id = info.bannerResource
-        if (id == 0) return null
-        return packageManager.getResourcesForApplication(info.applicationInfo)
-            .getDrawableForDensity(id, DisplayMetrics.DENSITY_XXXHIGH, null)
-    }
-
-    /** Centre-crops the banner to the size of a focused (enlarged) tile so scaling never blurs it. */
-    private fun rasterize(banner: Drawable): Bitmap {
-        val width = (tileWidth * TILE_FOCUS_SCALE).toInt()
-        val height = width * 173 / 306
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val sourceWidth = banner.intrinsicWidth.takeIf { it > 0 } ?: width
-        val sourceHeight = banner.intrinsicHeight.takeIf { it > 0 } ?: height
-        val scale = maxOf(width / sourceWidth.toFloat(), height / sourceHeight.toFloat())
-        val w = (sourceWidth * scale).toInt()
-        val h = (sourceHeight * scale).toInt()
-        banner.setBounds((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
-        banner.isFilterBitmap = true
-        banner.draw(Canvas(bitmap))
-        return bitmap
-    }
-
-    private val glyphs = ConcurrentHashMap<Int, Bitmap>() // filled from background threads
-
-    /**
-     * A vector glyph rasterised at twice its on-screen size. Drawn straight from the vector it
-     * is cached at rest size and goes soft when the focused tile is scaled up.
-     */
-    private fun crispGlyph(resId: Int): Bitmap = glyphs.getOrPut(resId) {
-        val size = dp(40) * 2
-        Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { bitmap ->
-            getDrawable(resId)!!.mutate().apply {
-                setBounds(0, 0, size, size)
-                draw(Canvas(bitmap))
             }
         }
     }
@@ -487,6 +428,8 @@ class MainActivity : Activity() {
         }
     }
 
+    private val tileStore by lazy { TileStore(this, store, (tileWidth * TILE_FOCUS_SCALE).toInt()) }
+
     private val tileWidth by lazy {
         (resources.displayMetrics.widthPixels - 2 * dp(54) - (COLUMNS - 1) * dp(GAP)) / COLUMNS
     }
@@ -504,6 +447,7 @@ class MainActivity : Activity() {
         dockApps = favs.toMutableList()
         gridApps = rest.toMutableList()
         tileArt = art
+        shownDock = favs to art
         tiles.clear()
 
         dock.visibility = if (favs.isEmpty()) View.GONE else View.VISIBLE
@@ -573,32 +517,8 @@ class MainActivity : Activity() {
                 label.animate().alpha(if (focused) 1f else 0f).setDuration(150).setInterpolator(easeOut).start()
             }
         }
-        val banner = art?.banner
-        val style = styleFor(app)
-        if (style != null) {
-            tile.background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(style.top, style.bottom),
-            ).apply { cornerRadius = dp(18).toFloat() }
-            layoutInflater.inflate(R.layout.tile_styled, tile)
-            tile.findViewById<ImageView>(R.id.icon).setImageBitmap(art?.glyph ?: crispGlyph(style.glyph))
-            tile.findViewById<TextView>(R.id.label).text = app.label
-            label.text = "" // the name is already inside the tile; don't repeat it underneath
-        } else if (banner != null) {
-            tile.background = RoundedBitmapDrawable(banner, dp(18).toFloat())
-        } else {
-            // No TV banner: build the tile as an icon on a plain background layer.
-            layoutInflater.inflate(R.layout.tile_fallback, tile)
-            val icon = tile.findViewById<ImageView>(R.id.icon)
-            val name = tile.findViewById<TextView>(R.id.label)
-            tile.setBackgroundResource(R.drawable.tile_fallback_bg)
-            icon.setImageDrawable(art?.icon)
-            icon.layoutParams = icon.layoutParams.apply {
-                width = dp(56)
-                height = dp(56)
-            }
-            // No text inside the icon where the name shows under the tile; the dock has no such label.
-            if (inDock) name.text = app.label else name.visibility = View.GONE
-        }
+        // The name is already inside a glyph tile; don't repeat it underneath.
+        if (tile.showArt(app, art, nameInside = inDock)) label.text = ""
         tiles[app.packageName] = tile
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -832,21 +752,6 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun scaleOnFocus(factor: Float) = View.OnFocusChangeListener { v, focused ->
-        val scale = if (focused) factor else 1f
-        if (Build.VERSION.SDK_INT >= 28) {
-            // The stock shadow is dense enough to read as the tile spilling out under its ring.
-            v.outlineSpotShadowColor = 0x52000000
-            v.outlineAmbientShadowColor = 0x29000000
-        }
-        v.animate().scaleX(scale).scaleY(scale)
-            .translationZ(if (focused) dp(8).toFloat() else 0f)
-            .setDuration(150).setInterpolator(easeOut).start()
-    }
-
-    // Ease-out: focus answers the remote at full speed and settles, instead of the default's slow start.
-    private val easeOut = DecelerateInterpolator()
-
     private fun open(intent: Intent) {
         // Opening Amazon's home screen from here is deliberate: let it stay until the user is back.
         // Only that screen: its settings menu is in the same app, and Home from there must still come here.
@@ -875,9 +780,6 @@ class MainActivity : Activity() {
         const val COLUMNS = 5
         const val GAP = 22
         const val TILE_FOCUS_SCALE = 1.15f
-        const val TAG_GLYPH = "glyph"
-        const val TAG_ICON = "icon"
-        const val TAG_UNCACHED = "uncached"
         const val APPS_MAX_AGE_MS = 10 * 60_000L
         const val TAG = "Lumen"
     }

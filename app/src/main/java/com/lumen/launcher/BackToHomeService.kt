@@ -23,6 +23,10 @@ class BackToHomeService : AccessibilityService() {
     private var foreground: String? = null
     private var lastReaction = 0L
     private var lastOtherKey = 0L
+    private val bar by lazy {
+        DockBar(this) { runCatching { startActivity(Intent(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    }
+    private var barOver: String? = null // the app the dock bar was opened over
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val pkg = e.packageName?.toString() ?: return
@@ -33,6 +37,10 @@ class BackToHomeService : AccessibilityService() {
         // The shell user is exempt, but Fire OS 7.6 refuses adb connections from the TV itself (even
         // to its LAN address, even with an allowed key), so Wolf Launcher Manager's adb start is out.
         if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (TCL && bar.shown) {
+                if (pkg == packageName && e.className != MainActivity::class.java.name) return // the bar's own window
+                if (pkg != barOver) bar.hide() // another app or the home screen came up by other means
+            }
             foreground = pkg
         }
         if (FIRE_TV && e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isFireTvHome(e.className) && !amazonHomeWanted) {
@@ -56,6 +64,25 @@ class BackToHomeService : AccessibilityService() {
     }
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
+        // TCL only so far: the one TV where Home is known to reach this service before the system.
+        if (TCL) {
+            bar.stay()
+            val action = barAction(e.keyCode, bar.shown, launcherShown, !shownDock?.first.isNullOrEmpty())
+            // Both halves of the key are taken; the bar moves on the release.
+            if (action != BarAction.NONE && e.action == KeyEvent.ACTION_UP) when (action) {
+                BarAction.OPEN -> {
+                    barOver = foreground
+                    bar.show()
+                }
+                BarAction.CLOSE -> bar.hide()
+                BarAction.HOME -> {
+                    bar.hide()
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+                BarAction.NONE -> Unit
+            }
+            if (action != BarAction.NONE) return true
+        }
         // The remote's Apps button: Android TV hands it only to the system launcher, which is
         // disabled, so it did nothing. Open this launcher instead, from any app.
         if (e.keyCode == KeyEvent.KEYCODE_ALL_APPS) {
@@ -165,6 +192,17 @@ class BackToHomeService : AccessibilityService() {
         // TCL's answers every Back with its info bar. So only recent keys count there.
         val LIVE_TV = setOf("com.sony.dtv.tvx", "com.tcl.tv")
         val DEAD_ENDS = LIVE_TV + "com.ionitech.airscreen"
+
+        /**
+         * What a key does to the dock bar: Home over an app opens it (when the dock holds anything
+         * and has been drawn), Back closes it, and Home again goes on to the full home screen.
+         */
+        fun barAction(keyCode: Int, barShown: Boolean, launcherShown: Boolean, hasDock: Boolean) = when {
+            barShown && keyCode == KeyEvent.KEYCODE_BACK -> BarAction.CLOSE
+            barShown && keyCode == KeyEvent.KEYCODE_HOME -> BarAction.HOME
+            !barShown && keyCode == KeyEvent.KEYCODE_HOME && !launcherShown && hasDock -> BarAction.OPEN
+            else -> BarAction.NONE
+        }
 
         fun shouldGoHome(pressedIn: String?, nowIn: String?, pressedAt: Long, lastReaction: Long, lastOtherKey: Long) =
             pressedIn == nowIn && pressedIn in DEAD_ENDS && (pressedIn in LIVE_TV || lastReaction < pressedAt) &&

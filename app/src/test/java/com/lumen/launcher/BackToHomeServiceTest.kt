@@ -65,6 +65,22 @@ class BackToHomeServiceTest {
     }
 
     @Test
+    fun homeOverAnAppOpensTheDockBarAndBackOrHomeCloseIt() {
+        val s = BackToHomeService
+        val home = 3
+        val back = 4
+        fun act(key: Int, barShown: Boolean = false, launcherShown: Boolean = false, hasDock: Boolean = true) =
+            s.barAction(key, barShown, launcherShown, hasDock)
+        assertEquals(BarAction.OPEN, act(home))
+        assertEquals("already on the home screen", BarAction.NONE, act(home, launcherShown = true))
+        assertEquals("nothing pinned: plain Home", BarAction.NONE, act(home, hasDock = false))
+        assertEquals("Back belongs to the app", BarAction.NONE, act(back))
+        assertEquals(BarAction.CLOSE, act(back, barShown = true))
+        assertEquals("second Home goes to the full home screen", BarAction.HOME, act(home, barShown = true))
+        assertEquals("arrows and OK go to the bar's own window", BarAction.NONE, act(21, barShown = true))
+    }
+
+    @Test
     fun shortFormOnlyForClassesInsideThePackageAndEmptyEntriesAreDropped() {
         assertFalse(BackToHomeService.isListed("x.y/.S", "x.y", "other.S"))
         assertTrue(BackToHomeService.isListed("x.y/other.S", "x.y", "other.S"))
