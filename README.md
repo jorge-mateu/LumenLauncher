@@ -87,4 +87,4 @@ turn on **Lumen: Atrás vuelve al inicio** in the TV's accessibility settings.
 
 ## License
 
-[MIT](LICENSE).
+[GPL-3.0](LICENSE). Copyright © 2026 Jorge Mateu.

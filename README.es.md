@@ -92,4 +92,4 @@ accesibilidad de la tele.
 
 ## Licencia
 
-[MIT](LICENSE).
+[GPL-3.0](LICENSE). Copyright © 2026 Jorge Mateu.
