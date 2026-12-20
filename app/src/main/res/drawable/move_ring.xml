@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Marks the tile being moved: like the focus ring, it starts 1.5dp outside the tile so no tile edge shows past it. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:bottom="-1.5dp" android:left="-1.5dp" android:right="-1.5dp" android:top="-1.5dp">
+        <shape>
+            <stroke android:width="5.5dp" android:color="@color/accent" />
+            <corners android:radius="16.75dp" />
+        </shape>
+    </item>
+</layer-list>

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Selection contour for tiles. The white ring starts 1.5dp outside the artwork (negative
+  insets) and runs 3dp into it: the artwork's anti-aliased edge lies under the ring instead of
+  next to it, where it showed as a thin coloured fringe. Radii keep both edges concentric with
+  the artwork's 18dp corners. A dark hairline inside keeps the ring visible on white artwork.
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Pressed: the artwork dims under the same ring the moment OK goes down, before the app opens. -->
+    <item android:state_pressed="true">
+        <layer-list>
+            <item>
+                <shape>
+                    <solid android:color="#2E000000" />
+                    <corners android:radius="18dp" />
+                </shape>
+            </item>
+            <item android:bottom="-1.5dp" android:left="-1.5dp" android:right="-1.5dp" android:top="-1.5dp">
+                <shape>
+                    <stroke android:width="4.5dp" android:color="@color/white" />
+                    <corners android:radius="17.25dp" />
+                </shape>
+            </item>
+            <item android:bottom="3dp" android:left="3dp" android:right="3dp" android:top="3dp">
+                <shape>
+                    <stroke android:width="1dp" android:color="#59000000" />
+                    <corners android:radius="14.5dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item android:state_focused="true">
+        <layer-list>
+            <item android:bottom="-1.5dp" android:left="-1.5dp" android:right="-1.5dp" android:top="-1.5dp">
+                <shape>
+                    <stroke android:width="4.5dp" android:color="@color/white" />
+                    <corners android:radius="17.25dp" />
+                </shape>
+            </item>
+            <item android:bottom="3dp" android:left="3dp" android:right="3dp" android:top="3dp">
+                <shape>
+                    <stroke android:width="1dp" android:color="#59000000" />
+                    <corners android:radius="14.5dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="@android:color/transparent" />
+            <stroke android:width="1dp" android:color="#24FFFFFF" />
+            <corners android:radius="17.5dp" />
+        </shape>
+    </item>
+</selector>

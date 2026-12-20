@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/white" />
+    <stroke android:width="2dp" android:color="#1C1C1E" />
+    <!-- Concentric with the 18dp tiles inside its 22dp padding: 18 + 22. -->
+    <corners android:radius="40dp" />
+</shape>

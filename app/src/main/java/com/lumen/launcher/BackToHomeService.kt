@@ -1,0 +1,173 @@
+package com.lumen.launcher
+
+import android.Manifest
+import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.provider.Settings
+import android.os.Looper
+import android.util.Log
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityEvent
+
+/**
+ * Some apps ignore Back when there is nothing left to close (Sony and TCL live TV, AirScreen), leaving the
+ * user stuck. Back always reaches the app first; this presses Home only when the app showed no
+ * window change within [WAIT_MS] and the user was not just using a banner or menu.
+ * Reads key codes and package names of window events only, never screen content.
+ */
+class BackToHomeService : AccessibilityService() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var foreground: String? = null
+    private var lastReaction = 0L
+    private var lastOtherKey = 0L
+
+    override fun onAccessibilityEvent(e: AccessibilityEvent) {
+        val pkg = e.packageName?.toString() ?: return
+        // Fire OS ignores the chosen home app and protects its own launcher from being disabled, so
+        // Home always shows Amazon's home screen. Replace it with this launcher as soon as it appears.
+        // Android still holds the start back about 5 s after a Home press (its app-switch guard), and
+        // Fire OS handles Home before accessibility services see the key, so this cannot be faster.
+        // The shell user is exempt, but Fire OS 7.6 refuses adb connections from the TV itself (even
+        // to its LAN address, even with an allowed key), so Wolf Launcher Manager's adb start is out.
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            foreground = pkg
+        }
+        if (FIRE_TV && e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && isFireTvHome(e.className) && !amazonHomeWanted) {
+            handler.removeCallbacks(replaceFireTvHome)
+            replaceFireTvHome.run()
+            return
+        }
+        if (pkg == foreground) lastReaction = e.eventTime
+    }
+
+    // A second Home press while the first start is held back runs that start underneath Amazon's
+    // home: this launcher sends a window event but stays hidden, and Amazon's home, already in
+    // front, sends none. So keep asking until this launcher is really resumed, unless the user
+    // opened something else meanwhile.
+    private val replaceFireTvHome = object : Runnable {
+        override fun run() {
+            if (launcherShown || foreground != FIRE_TV_LAUNCHER && foreground != packageName) return
+            startActivity(Intent(this@BackToHomeService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    override fun onKeyEvent(e: KeyEvent): Boolean {
+        // The remote's Apps button: Android TV hands it only to the system launcher, which is
+        // disabled, so it did nothing. Open this launcher instead, from any app.
+        if (e.keyCode == KeyEvent.KEYCODE_ALL_APPS) {
+            if (e.action == KeyEvent.ACTION_UP) performGlobalAction(GLOBAL_ACTION_HOME)
+            return true
+        }
+        // Sony remote's Google Play button (BUTTON_8) opens Prime Video instead, as the user chose.
+        // Sony only: other brands may use BUTTON_8 for something else.
+        if (SONY && e.keyCode == KeyEvent.KEYCODE_BUTTON_8) {
+            val prime = packageManager.getLeanbackLaunchIntentForPackage(PRIME_VIDEO) ?: return false // not installed: Play Store as before
+            if (e.action == KeyEvent.ACTION_UP) startActivity(prime.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return true
+        }
+        val pkg = foreground
+        if (pkg !in DEAD_ENDS) return false
+        if (e.keyCode != KeyEvent.KEYCODE_BACK) {
+            if (e.action == KeyEvent.ACTION_DOWN) lastOtherKey = e.downTime
+            return false
+        }
+        if (e.action != KeyEvent.ACTION_UP) return false
+        val pressedAt = e.downTime // reactions on key-down count too
+        val otherKeyAt = lastOtherKey
+        lastOtherKey = 0 // so a second Back in a row goes home
+        handler.postDelayed({
+            if (shouldGoHome(pkg, foreground, pressedAt, lastReaction, otherKeyAt)) {
+                Log.i("Lumen", "back ignored by $pkg, going home")
+                performGlobalAction(GLOBAL_ACTION_HOME)
+            }
+        }, WAIT_MS)
+        return false
+    }
+
+    override fun onInterrupt() {}
+
+    // Turning the service off in Settings unbinds it first; a force-stop kills the process with no
+    // callback. So "wanted" stays true only when the user did not switch it off themselves.
+    override fun onServiceConnected() {
+        connected = true
+        remember(this, wanted = true)
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        handler.removeCallbacks(replaceFireTvHome) // no more window events would stop it
+        connected = false
+        remember(this, wanted = false)
+        return super.onUnbind(intent)
+    }
+
+    companion object {
+        private fun prefs(c: Context) =
+            c.createDeviceProtectedStorageContext().getSharedPreferences("back_service", Context.MODE_PRIVATE)
+
+        // commit, not apply: after an unbind the process may be killed straight away.
+        private fun remember(c: Context, wanted: Boolean) { prefs(c).edit().putBoolean("wanted", wanted).commit() }
+
+        /**
+         * Android removes an app's accessibility service from the enabled list when the app is
+         * force-stopped. If the user had it on and did not switch it off, put it back. Needs
+         * WRITE_SECURE_SETTINGS, which only adb can grant (scripts/install.sh); without it, nothing.
+         *
+         * [rebind], a few seconds after the launcher started: the service can also stay listed and
+         * never be bound again (Android 11 after two force-stops in a row, "Crashed services" in
+         * `dumpsys accessibility`). Taking it off the list and putting it back binds it. Blocks
+         * for [REBIND_GAP_MS]: call it on a thread of its own.
+         */
+        fun restoreAfterForceStop(c: Context, rebind: Boolean = false) {
+            if (!prefs(c).getBoolean("wanted", false)) return
+            if (c.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return
+            val key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            val cls = BackToHomeService::class.java.name
+            var enabled = Settings.Secure.getString(c.contentResolver, key)
+            if (isListed(enabled, c.packageName, cls)) {
+                if (!rebind || connected) return
+                enabled = withoutService(enabled, c.packageName, cls)
+                Settings.Secure.putString(c.contentResolver, key, enabled)
+                Thread.sleep(REBIND_GAP_MS) // written back at once, the system saw no change and left it unbound
+            }
+            Settings.Secure.putString(c.contentResolver, key, withService(enabled, "${c.packageName}/$cls"))
+            Settings.Secure.putInt(c.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+            Log.i("Lumen", "back service was off after a force-stop (rebind=$rebind), switched it back on")
+        }
+
+        /** The setting is "pkg/cls:pkg/.cls:..." and accepts both the full and the short class form. */
+        fun isListed(enabled: String?, pkg: String, cls: String) = enabled.orEmpty().split(':').any {
+            it == "$pkg/$cls" || (cls.startsWith("$pkg.") && it == "$pkg/${cls.removePrefix(pkg)}")
+        }
+
+        fun withoutService(enabled: String?, pkg: String, cls: String) =
+            enabled.orEmpty().split(':').filter { it.isNotEmpty() && !isListed(it, pkg, cls) }.joinToString(":")
+
+        fun withService(enabled: String?, service: String) = if (enabled.isNullOrEmpty()) service else "$enabled:$service"
+
+        // Only the home screen: search and other screens of the Amazon launcher keep working.
+        fun isFireTvHome(cls: CharSequence?) = cls?.startsWith("$FIRE_TV_LAUNCHER.ui.HomeActivity") == true
+        const val FIRE_TV_LAUNCHER = "com.amazon.tv.launcher"
+        @Volatile var connected = false // the system has this service bound
+        @Volatile var launcherShown = false // set by MainActivity: window events can't tell hidden from shown
+        // Set by MainActivity when the user opens Amazon's launcher from here, cleared on return.
+        @Volatile var amazonHomeWanted = false
+
+        const val WAIT_MS = 500L
+        const val REBIND_GAP_MS = 1000L
+        const val PRIME_VIDEO = "com.amazon.amazonvideo.livingroom"
+        // Recent keys are the sign that Back is closing a banner or menu. A channel banner stays about 5 s.
+        const val MENU_MS = 5000L
+        // Live TV apps where Back never leaves. Their window changes say nothing: Sony's sends none,
+        // TCL's answers every Back with its info bar. So only recent keys count there.
+        val LIVE_TV = setOf("com.sony.dtv.tvx", "com.tcl.tv")
+        val DEAD_ENDS = LIVE_TV + "com.ionitech.airscreen"
+
+        fun shouldGoHome(pressedIn: String?, nowIn: String?, pressedAt: Long, lastReaction: Long, lastOtherKey: Long) =
+            pressedIn == nowIn && pressedIn in DEAD_ENDS && (pressedIn in LIVE_TV || lastReaction < pressedAt) &&
+                pressedAt - lastOtherKey >= MENU_MS
+    }
+}

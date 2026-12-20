@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings gear. Glyph family: 24 grid, 1.75 outline, round caps, ~80% of the canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M10.33,5.30L10.69,2.69L13.31,2.69L13.67,5.30L15.55,6.09L17.66,4.49L19.51,6.34L17.91,8.45L18.70,10.33L21.31,10.69L21.31,13.31L18.70,13.67L17.91,15.55L19.51,17.66L17.66,19.51L15.55,17.91L13.67,18.70L13.31,21.31L10.69,21.31L10.33,18.70L8.45,17.91L6.34,19.51L4.49,17.66L6.09,15.55L5.30,13.67L2.69,13.31L2.69,10.69L5.30,10.33L6.09,8.45L4.49,6.34L6.34,4.49L8.45,6.09zM9.2,12a2.8,2.8 0,1 0,5.6 0a2.8,2.8 0,1 0,-5.6 0"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.75" />
+</vector>

@@ -1,0 +1,9 @@
+<!-- The README's copy of app/src/main/res/drawable/ic_launcher.xml: change both together. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
+  <clipPath id="t"><path d="M24,0h60a24,24 0,0 1,24 24v60a24,24 0,0 1,-24 24h-60a24,24 0,0 1,-24 -24v-60a24,24 0,0 1,24 -24z"/></clipPath>
+  <g clip-path="url(#t)">
+  <path fill="#141A2E" d="M24,0h60a24,24 0,0 1,24 24v60a24,24 0,0 1,-24 24h-60a24,24 0,0 1,-24 -24v-60a24,24 0,0 1,24 -24z"/><path fill="#F6CE71" d="M32,82V48a22,22 0,0 1,44,0V82z"/><path fill="#141A2E" d="M51.5,26h5v56h-5zM32,56h44v5h-44z"/><path fill="#34405F" d="M30,82h48a3,3 0,0 1,0 6h-48a3,3 0,0 1,0 -6z"/>
+  </g>
+  <!-- Inset hairline so a dark tile keeps its edge on GitHub's dark theme -->
+  <rect x="0.5" y="0.5" width="107" height="107" rx="23.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.14"/>
+</svg>

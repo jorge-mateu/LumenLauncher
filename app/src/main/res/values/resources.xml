@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Lumen Launcher</string>
+    <string name="settings">Ajustes</string>
+    <string name="sources">Fuentes</string>
+    <string name="no_sources">Este dispositivo no tiene entradas</string>
+    <string name="cannot_open">No se pudo abrir. Puede que ya no esté instalada.</string>
+    <string name="move">Mover</string>
+    <string name="move_hint">Flechas para mover · OK para soltar</string>
+    <string name="pin">Fijar en el dock</string>
+    <string name="unpin">Quitar del dock</string>
+    <string name="uninstall">Desinstalar</string>
+    <string name="hide">Ocultar</string>
+    <string name="hidden_apps">Apps ocultas (%d)</string>
+    <string name="show_again">Volver a mostrar</string>
+    <string name="net_cable">Conectada por cable · Ajustes de red</string>
+    <string name="net_wifi">Conectada por Wi‑Fi · Ajustes de red</string>
+    <string name="net_offline">Sin conexión · Ajustes de red</string>
+    <string name="back_home_label">Lumen: Atrás vuelve al inicio</string>    <string name="back_home_description">Si la TV en directo o AirScreen no reaccionan al botón Atrás, vuelve a Lumen, el botón Apps del mando abre Lumen y, en Sony, el botón Google Play abre Prime Video. Solo lee las teclas del mando y el nombre de la app en pantalla, nunca su contenido.</string>
+
+    <!-- Semantic colours: each name means one thing. -->
+    <color name="white">#FFFFFF</color>
+    <color name="label">#D91C1C1E</color>            <!-- primary text and glyphs on the light wallpaper/glass: 6.7:1 or better -->
+    <color name="label_secondary">#636366</color>     <!-- captions on the light menu panel: 5.4:1 -->
+    <color name="accent">#0A84FF</color>              <!-- the tile being moved -->
+    <color name="destructive">#C4001A</color>         <!-- actions that remove something: 5.6:1 on the panel -->
+
+    <style name="Theme.Lumen" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <!-- Home appears at once when coming back from an app, with no transition animation. -->
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <style name="SourcesDialog" parent="android:Theme.Material.Light.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimAmount">0.15</item>
+        <!-- showMenu animates the panel itself, growing from where it was opened. -->
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
+    <style name="TileLabel">
+        <item name="android:textColor">@color/label</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+</resources>

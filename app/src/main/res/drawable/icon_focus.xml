@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round glass button; solid white with a soft ring when focused. Drawn inside its bounds so it stays a circle. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Pressed: steps down to light grey the moment OK goes down. -->
+    <item android:state_pressed="true">
+        <shape android:shape="oval">
+            <solid android:color="#E5E5EA" />
+            <stroke android:width="2dp" android:color="#331C1C1E" />
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape android:shape="oval">
+            <solid android:color="#FFFFFF" />
+            <stroke android:width="2dp" android:color="#331C1C1E" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="#59FFFFFF" />
+            <stroke android:width="1dp" android:color="#80FFFFFF" />
+        </shape>
+    </item>
+</selector>
