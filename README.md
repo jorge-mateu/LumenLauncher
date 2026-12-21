@@ -24,16 +24,21 @@
   that ignore it, such as live TV or AirScreen.
 - **High contrast text**: follows the Android setting with opaque, outlined surfaces.
 
+## Download
+
+Get the APK for your device from the [releases page](https://github.com/jorge-mateu/LumenLauncher/releases) (under **Assets**); the table below
+says which one. Then follow [Install](#install).
+
 ## Builds
 
 One build per kind of device, so each APK carries only its own code paths:
 
-| Flavor | Device |
-|---|---|
-| `tcl` | TCL TVs |
-| `sony` | Sony BRAVIA TVs |
-| `stick` | Other Android TV sticks (no tuner) |
-| `firetv` | Amazon Fire TV (Fire OS workarounds) |
+| Flavor | Device | APK |
+|---|---|---|
+| `tcl` | TCL TVs | `LumenLauncher-TCL.apk` |
+| `sony` | Sony BRAVIA TVs | `LumenLauncher-Sony.apk` |
+| `stick` | Other Android TV sticks (no tuner) | `LumenLauncher-Stick.apk` |
+| `firetv` | Amazon Fire TV (Fire OS workarounds) | `LumenLauncher-FireTV.apk` |
 
 Requires Android 8.0 (API 26) or later.
 
@@ -57,7 +62,7 @@ With ADB debugging on in the TV's developer options:
 scripts/install.sh <device-ip>:5555 [apk]
 ```
 
-Without an APK path the script picks the build for the TV's manufacturer. It also:
+To install a downloaded APK, pass its path as `[apk]`. Without one the script picks the build for the TV's manufacturer. It also:
 
 - compiles the app to native code, which cuts the time to first tiles by about a third;
 - grants `WRITE_SECURE_SETTINGS`, so the Back service can switch itself on again after a force-stop;

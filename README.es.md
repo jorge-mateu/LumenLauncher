@@ -25,16 +25,21 @@
   Lumen desde apps que lo ignoran, como la TV en directo o AirScreen.
 - **Texto de alto contraste**: respeta el ajuste de Android con superficies opacas y contorneadas.
 
+## Descargar
+
+Baja el APK de tu dispositivo desde la [página de versiones](https://github.com/jorge-mateu/LumenLauncher/releases) (en **Assets**); la tabla de
+abajo indica cuál es. Después sigue los pasos de [Instalar](#instalar).
+
 ## Variantes
 
 Una versión por tipo de dispositivo, para que cada APK lleve solo el código que necesita:
 
-| Variante | Dispositivo |
-|---|---|
-| `tcl` | Teles TCL |
-| `sony` | Teles Sony BRAVIA |
-| `stick` | Otros sticks Android TV (sin sintonizador) |
-| `firetv` | Amazon Fire TV (con los ajustes para Fire OS) |
+| Variante | Dispositivo | APK |
+|---|---|---|
+| `tcl` | Teles TCL | `LumenLauncher-TCL.apk` |
+| `sony` | Teles Sony BRAVIA | `LumenLauncher-Sony.apk` |
+| `stick` | Otros sticks Android TV (sin sintonizador) | `LumenLauncher-Stick.apk` |
+| `firetv` | Amazon Fire TV (con los ajustes para Fire OS) | `LumenLauncher-FireTV.apk` |
 
 Necesita Android 8.0 (API 26) o superior.
 
@@ -58,7 +63,7 @@ Con la depuración por ADB activada en las opciones de desarrollador de la tele:
 scripts/install.sh <ip-de-la-tele>:5555 [apk]
 ```
 
-Si no le pasas un APK, el script elige la versión según el fabricante de la tele. Además:
+Para instalar un APK descargado, pasa su ruta como `[apk]`. Si no le pasas ninguno, el script elige la versión según el fabricante de la tele. Además:
 
 - compila la app a código nativo, lo que reduce en un tercio el tiempo hasta que aparecen las apps;
 - concede `WRITE_SECURE_SETTINGS`, para que el servicio de Atrás pueda volver a activarse solo
