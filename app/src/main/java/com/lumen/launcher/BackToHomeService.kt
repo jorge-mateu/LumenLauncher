@@ -55,7 +55,7 @@ class BackToHomeService : AccessibilityService() {
         // The shell user is exempt, but Fire OS 7.6 refuses adb connections from the TV itself (even
         // to its LAN address, even with an allowed key), so Wolf Launcher Manager's adb start is out.
         if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (TCL && bar.shown) {
+            if (bar.shown) {
                 if (pkg == packageName && e.className != MainActivity::class.java.name) return // the bar's own window
                 if (pkg != barOver) bar.hide() // another app or the home screen came up by other means
             }
@@ -82,27 +82,25 @@ class BackToHomeService : AccessibilityService() {
     }
 
     override fun onKeyEvent(e: KeyEvent): Boolean {
-        // TCL only so far: the one TV where Home is known to reach this service before the system.
-        if (TCL) {
-            bar.stay()
-            val action = barAction(e.keyCode, bar.shown, launcherShown, !shownDock?.first.isNullOrEmpty())
-            // Both halves of the key are taken; the bar moves on the release.
-            if (action != BarAction.NONE && e.action == KeyEvent.ACTION_UP) {
-                when (action) {
-                    BarAction.OPEN -> {
-                        barOver = foreground
-                        bar.show()
-                    }
-                    BarAction.CLOSE -> bar.hide()
-                    BarAction.HOME -> {
-                        bar.hide()
-                        performGlobalAction(GLOBAL_ACTION_HOME)
-                    }
-                    BarAction.NONE -> Unit
+        // Every build: where the system handles Home before this service sees the key (Fire OS), the bar just never opens.
+        bar.stay()
+        val action = barAction(e.keyCode, bar.shown, launcherShown, !shownDock?.first.isNullOrEmpty())
+        // Both halves of the key are taken; the bar moves on the release.
+        if (action != BarAction.NONE && e.action == KeyEvent.ACTION_UP) {
+            when (action) {
+                BarAction.OPEN -> {
+                    barOver = foreground
+                    bar.show()
                 }
+                BarAction.CLOSE -> bar.hide()
+                BarAction.HOME -> {
+                    bar.hide()
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                }
+                BarAction.NONE -> Unit
             }
-            if (action != BarAction.NONE) return true
         }
+        if (action != BarAction.NONE) return true
         // The remote's Apps button: Android TV hands it only to the system launcher, which is
         // disabled, so it did nothing. Open this launcher instead, from any app.
         if (e.keyCode == KeyEvent.KEYCODE_ALL_APPS) {
@@ -116,6 +114,7 @@ class BackToHomeService : AccessibilityService() {
             if (e.action == KeyEvent.ACTION_UP) startActivity(prime.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return true
         }
+        if (bar.shown) return bar.key(e) // the bar's window has no focus: its keys come through here; the rest (volume) go on
         val pkg = foreground
         if (pkg !in DEAD_ENDS) return false
         if (e.keyCode != KeyEvent.KEYCODE_BACK) {

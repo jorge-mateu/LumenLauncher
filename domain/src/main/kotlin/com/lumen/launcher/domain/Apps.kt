@@ -52,18 +52,18 @@ interface Choices {
     fun reorder(keys: List<String>)
 }
 
-/** False on devices with no HDMI/AV inputs (a stick), where the sources button has nothing to offer. Hidden input tiles count. */
-fun hasInputs(apps: List<AppEntry>, hidden: Set<String>) = apps.any { it.isInput } || hidden.any { it.startsWith(INPUT_PREFIX) }
+/** False on devices with no HDMI/AV inputs (a stick), where the sources button has nothing to offer. */
+fun hasInputs(apps: List<AppEntry>) = apps.any { it.isInput }
 
 /**
- * Favorites (the dock) first, the rest second; [hidden] apps are left out. Apps the user has moved follow [order];
- * the others come after, sorted by label with TV inputs last.
+ * Favorites (the dock) first, the rest second; [hidden] apps are left out, and so are TV inputs: the
+ * sources button lists them. Apps the user has moved follow [order]; the others come after, sorted by label.
  */
 fun splitApps(apps: List<AppEntry>, favorites: Set<String>, order: List<String> = emptyList(), hidden: Set<String> = emptySet()): Pair<List<AppEntry>, List<AppEntry>> {
     val position = order.withIndex().associate { it.value to it.index }
     return apps
-        .filter { it.packageName !in hidden }
-        .sortedWith(compareBy({ position[it.packageName] ?: Int.MAX_VALUE }, { it.isInput }, { it.label.lowercase() }))
+        .filter { it.packageName !in hidden && !it.isInput }
+        .sortedWith(compareBy({ position[it.packageName] ?: Int.MAX_VALUE }, { it.label.lowercase() }))
         .partition { it.packageName in favorites }
 }
 
@@ -75,6 +75,6 @@ class ArrangeHome(private val choices: Choices) {
     operator fun invoke(apps: List<AppEntry>): Home {
         val hidden = choices.hidden()
         val (dock, grid) = splitApps(apps, choices.favorites(), choices.order(), hidden)
-        return Home(dock, grid, apps.filter { it.packageName in hidden }.sortedBy { it.label.lowercase() }, hasInputs(apps, hidden))
+        return Home(dock, grid, apps.filter { it.packageName in hidden && !it.isInput }.sortedBy { it.label.lowercase() }, hasInputs(apps))
     }
 }

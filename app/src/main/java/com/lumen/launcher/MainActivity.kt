@@ -408,7 +408,8 @@ class MainActivity : Activity() {
                 .toMap()
             val decoded = SystemClock.elapsedRealtime()
             if (gen != refreshGen.get()) return@execute
-            tileStore.writeSnapshot(shown, art)
+            // The inputs are saved too, though they have no tile: the next start's snapshot then shows the sources button at once.
+            tileStore.writeSnapshot(shown + all.filter { it.isInput }, art)
             runOnUiThread {
                 if (gen != refreshGen.get()) return@runOnUiThread
                 val drawStart = SystemClock.elapsedRealtime()
@@ -578,8 +579,8 @@ class MainActivity : Activity() {
     }
 
     private fun tileMenu(app: AppEntry, inDock: Boolean) {
-        // Preinstalled apps and TV inputs cannot be removed, so they get no uninstall row.
-        val removable = !app.isInput &&
+        // Preinstalled apps cannot be removed, so they get no uninstall row.
+        val removable =
             runCatching {
                 packageManager.getApplicationInfo(app.packageName, 0).flags and ApplicationInfo.FLAG_SYSTEM == 0
             }.getOrDefault(false)

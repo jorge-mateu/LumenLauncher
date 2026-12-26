@@ -38,11 +38,11 @@ class ArrangeHomeTest :
         }
 
         test("the dock, the grid and the hidden list come from the user's choices") {
-            val home = ArrangeHome(choices(favorites = setOf("p.kodi"), hidden = setOf("p.vlc", "p.arte"), order = listOf("input:hdmi1")))(apps)
+            val home = ArrangeHome(choices(favorites = setOf("p.kodi"), hidden = setOf("p.vlc", "p.arte", "input:hdmi1")))(apps)
 
             home.dock.map { it.packageName } shouldBe listOf("p.kodi")
-            home.grid.map { it.packageName } shouldBe listOf("input:hdmi1")
-            home.hidden.map { it.label } shouldBe listOf("Arte", "VLC") // sorted by label
+            home.grid shouldBe emptyList() // the input has no tile
+            home.hidden.map { it.label } shouldBe listOf("Arte", "VLC") // sorted by label; an input hidden by an earlier version is not offered back
             home.hasInputs shouldBe true
         }
 
@@ -52,7 +52,7 @@ class ArrangeHomeTest :
             every { choices.hidden() } returnsMany listOf(emptySet(), setOf("p.vlc"))
             val arrange = ArrangeHome(choices)
 
-            arrange(apps).grid.map { it.packageName } shouldBe listOf("p.arte", "p.kodi", "p.vlc", "input:hdmi1")
-            arrange(apps).grid.map { it.packageName } shouldBe listOf("p.arte", "p.kodi", "input:hdmi1")
+            arrange(apps).grid.map { it.packageName } shouldBe listOf("p.arte", "p.kodi", "p.vlc")
+            arrange(apps).grid.map { it.packageName } shouldBe listOf("p.arte", "p.kodi")
         }
     })

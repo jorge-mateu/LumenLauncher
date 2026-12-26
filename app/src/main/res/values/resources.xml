@@ -16,7 +16,7 @@
     <string name="net_cable">Conectada por cable · Ajustes de red</string>
     <string name="net_wifi">Conectada por Wi‑Fi · Ajustes de red</string>
     <string name="net_offline">Sin conexión · Ajustes de red</string>
-    <string name="back_home_label">Lumen: Atrás vuelve al inicio</string>    <string name="back_home_description">Si la TV en directo o AirScreen no reaccionan al botón Atrás, vuelve a Lumen, el botón Apps del mando abre Lumen, en TCL el botón Inicio sobre una app muestra el dock sin salir de ella y, en Sony, el botón Google Play abre Prime Video. Solo lee las teclas del mando y el nombre de la app en pantalla, nunca su contenido.</string>
+    <string name="back_home_label">Lumen: Atrás vuelve al inicio</string>    <string name="back_home_description">Si la TV en directo o AirScreen no reaccionan al botón Atrás, vuelve a Lumen, el botón Apps del mando abre Lumen, el botón Inicio sobre una app muestra el dock sin salir de ella (salvo en Fire TV) y, en Sony, el botón Google Play abre Prime Video. Solo lee las teclas del mando y el nombre de la app en pantalla, nunca su contenido.</string>
 
     <!-- Semantic colours: each name means one thing. -->
     <color name="white">#FFFFFF</color>

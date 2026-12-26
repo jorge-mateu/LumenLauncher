@@ -37,9 +37,8 @@ class SplitAppsTest :
 
         test("the sources button shows only where there are inputs") {
             val hdmi = AppEntry("HDMI 1", "input:hdmi1", "intent:x", 1)
-            hasInputs(listOf(app("Kodi", "p.kodi")), setOf("p.vlc")) shouldBe false // a stick
-            hasInputs(listOf(app("Kodi", "p.kodi"), hdmi), emptySet()) shouldBe true
-            hasInputs(listOf(app("Kodi", "p.kodi")), setOf("input:hdmi1")) shouldBe true // TV with its HDMI tile hidden
+            hasInputs(listOf(app("Kodi", "p.kodi"))) shouldBe false // a stick
+            hasInputs(listOf(app("Kodi", "p.kodi"), hdmi)) shouldBe true
         }
 
         test("hidden apps leave both dock and grid") {
@@ -59,11 +58,10 @@ class SplitAppsTest :
             rest.keys() shouldBe listOf("p.vlc", "p.atv", "p.kodi", "p.new")
         }
 
-        test("inputs go after apps unless the user moved them, and labels sort ignoring case") {
+        test("inputs get no tile, even pinned or moved by an earlier version, and labels sort ignoring case") {
             val av = AppEntry("AV", "input:av", "intent:x", 1)
             val apps = listOf(av, app("vlc", "p.vlc"), app("Kodi", "p.kodi"))
 
-            splitApps(apps, emptySet()).second.keys() shouldBe listOf("p.kodi", "p.vlc", "input:av")
-            splitApps(apps, emptySet(), order = listOf("input:av")).second.keys() shouldBe listOf("input:av", "p.kodi", "p.vlc")
+            splitApps(apps, setOf("input:av"), order = listOf("input:av")) shouldBe (emptyList<AppEntry>() to listOf(apps[2], apps[1]))
         }
     })
