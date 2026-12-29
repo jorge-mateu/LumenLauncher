@@ -111,13 +111,23 @@ class BackToHomeServiceTest :
             BackToHomeService.fireTvAppKey(key + "DPAD_DOWN, code: 20, action: 0") shouldBe null
             BackToHomeService.fireTvLogUid("12-29 02:13:22.878  1000   528   547 I ActivityManager: START u0 {} from uid 1000") shouldBe 1000
             withClue("an app forging the system's line") {
-                BackToHomeService.fireTvLogUid("12-29 02:13:22.878 10099  4242  4242 I ActivityManager: 1000 528 547 I ActivityManager: START u0 {} from uid 1000") shouldBe 10099
+                val forged = "12-29 02:13:22.878 10099  4242  4242 I ActivityManager: 1000 528 547 I ActivityManager: START u0 {} from uid 1000"
+                BackToHomeService.fireTvLogUid(forged) shouldBe 10099
             }
             BackToHomeService.fireTvLogUid("--------- beginning of main") shouldBe null
             val start = "12-29 01:54:14.297 I/ActivityManager(  521): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 cmp="
             BackToHomeService.isFireTvHomeStart(start + "com.amazon.tv.launcher/.ui.HomeActivity_vNext (has extras)} from uid 1000") shouldBe true
-            withClue("Amazon's settings menu stays") { BackToHomeService.isFireTvHomeStart(start + "com.amazon.tv.launcher/.ui.MainSettingsActivity} from uid 10218") shouldBe false }
-            withClue("Amazon's settings tab, opened by its settings app") { BackToHomeService.isFireTvHomeStart(start + "com.amazon.tv.launcher/.ui.HomeActivity_vNext (has extras)} from uid 10064") shouldBe false }
-            BackToHomeService.isFireTvHomeStart("12-29 01:54:14.626 I/ActivityManager(  521): Displayed com.amazon.tv.launcher/.ui.HomeActivity_vNext: +315ms") shouldBe false
+            withClue("Amazon's settings menu stays") {
+                BackToHomeService.isFireTvHomeStart(start + "com.amazon.tv.launcher/.ui.MainSettingsActivity} from uid 10218") shouldBe
+                    false
+            }
+            withClue("Amazon's settings tab, opened by its settings app") {
+                BackToHomeService.isFireTvHomeStart(
+                    start + "com.amazon.tv.launcher/.ui.HomeActivity_vNext (has extras)} from uid 10064",
+                ) shouldBe
+                    false
+            }
+            BackToHomeService.isFireTvHomeStart("12-29 01:54:14.626 I/ActivityManager(  521): Displayed com.amazon.tv.launcher/.ui.HomeActivity_vNext: +315ms") shouldBe
+                false
         }
     })

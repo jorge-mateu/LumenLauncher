@@ -36,6 +36,9 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import com.lumen.launcher.data.PrefsChoices
+import com.lumen.launcher.data.TileStore
+import com.lumen.launcher.domain.ArrangeHome
 
 enum class HomePress { SHORT, LONG }
 
@@ -90,7 +93,11 @@ class BackToHomeService : AccessibilityService() {
         Thread {
             // Again if logcat dies while the service is bound: with the setting on and nobody reading, Home would do nothing.
             while (watching) {
-                val log = runCatching { Runtime.getRuntime().exec(arrayOf("logcat", "-v", "uid", "-T", "1", "-s", "FireTVKeyPolicyManager:I", "$FIRE_TV_KEY_TAG:I", "ActivityManager:I")) }.getOrNull() ?: break
+                val log =
+                    runCatching {
+                        Runtime.getRuntime().exec(arrayOf("logcat", "-v", "uid", "-T", "1", "-s", "FireTVKeyPolicyManager:I", "$FIRE_TV_KEY_TAG:I", "ActivityManager:I"))
+                    }.getOrNull()
+                        ?: break
                 homeLog = log
                 if (!watching) { // unbound while logcat was starting: nobody would stop this one
                     log.destroy()
@@ -285,9 +292,26 @@ class BackToHomeService : AccessibilityService() {
 
     // Turning the service off in Settings unbinds it first; a force-stop kills the process with no
     // callback. So "wanted" stays true only when the user did not switch it off themselves.
+    /**
+     * The bar draws the dock the home screen holds in memory. In a process where that screen has not
+     * been shown yet (restarted after an update, or killed for memory), Home would find no dock and
+     * skip the bar: this reads it from the home screen's saved snapshot instead.
+     */
+    private fun loadDock() {
+        if (shownDock != null) return
+        val store = createDeviceProtectedStorageContext()
+        // Width 0: only read here, and the snapshot names its artwork files itself.
+        val tiles = TileStore(this, store, 0) { app -> styleFor(app)?.let { crispGlyph(it.glyph) } }
+        val (apps, art) = tiles.readSnapshot() ?: return
+        val dock = ArrangeHome(PrefsChoices(store))(apps).dock
+        if (shownDock == null) shownDock = dock to dock.mapNotNull { app -> art[app.packageName]?.let { app.packageName to it } }.toMap()
+    }
+
     override fun onServiceConnected() {
         connected = true
         bar.warmUp()
+        // Later, so that at boot it does not compete with the home screen, which fills the dock itself.
+        handler.postDelayed({ Thread(::loadDock).start() }, DOCK_LOAD_MS)
         if (FIRE_TV) watchFireTvHome()
         remember(this, wanted = true)
     }
@@ -364,6 +388,7 @@ class BackToHomeService : AccessibilityService() {
         const val FIRE_TV_RESTRICT_KEYS = "com.amazon.tv.oobe.RESTRICT_REMOTE_BUTTONS"
 
         const val CURTAIN_MS = 3000L
+        const val DOCK_LOAD_MS = 3000L
 
         /** Activity manager's log line for a start of Amazon's home screen: about 0.3 s before it is drawn. */
         // Only the system's own start (uid 1000): Amazon's settings app opens the same screen from its uid for its settings tab, which stays.
