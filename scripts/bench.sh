@@ -28,7 +28,8 @@ home='-a android.intent.action.MAIN -c android.intent.category.HOME'
 "$(dirname "$0")/install.sh" "$dev" "$apk" >/dev/null
 adb -s "$dev" shell am start -W $home -n $pkg/.MainActivity >/dev/null; sleep 4   # discard the post-install start
 rows=()
-for _ in $(seq "$runs"); do
+# Pass 0 is a warm-up and is not counted: the first start after an install was 1.5-3x slower.
+for i in $(seq 0 "$runs"); do
   # Put another app in front first: killing the launcher while it is on screen makes the
   # system reopen a home app, and the next start would not be cold.
   adb -s "$dev" shell am start $front >/dev/null; sleep 2
@@ -46,8 +47,8 @@ for _ in $(seq "$runs"); do
   # tiles_drawn_ms is what a Home press costs after the system killed the launcher.
   bench=$(grep -o 'BENCH .*' <<<"$log" | sed 's/BENCH //' | tr ' ' '\n' | awk -F= '/_ms=|tiles=/ && !seen[$1]++' | tr '\n' ' ')
   boot=$(awk '/BOOT /{sub(/.*BOOT /,""); split($0,kv,"="); if(!(kv[1] in m)) m[kv[1]]=kv[2]} END{if(m["proc_start"]) for(k in m) if(k!="proc_start") printf "%s_ms=%d ", k, m[k]-m["proc_start"]}' <<<"$log")
-  rows+=("window_ms=$total $boot$bench$(grep -o 'channels=[0-9]*' <<<"$log" | head -1 || true)")
+  [ "$i" = 0 ] || rows+=("window_ms=$total $boot$bench$(grep -o 'channels=[0-9]*' <<<"$log" | head -1 || true)")
 done
 printf '%s\n' "${rows[@]}"
-echo "--- median"
-printf '%s\n' "${rows[@]}" | tr ' ' '\n' | grep -E '_ms=|tiles=' | awk -F= '{v[$1]=v[$1]" "$2} END{for(k in v){n=split(v[k],a," ");asort(a);printf "%s=%s ",k,a[int((n+1)/2)]};print ""}'
+echo "--- median[min..max]"
+printf '%s\n' "${rows[@]}" | tr ' ' '\n' | grep -E '_ms=|tiles=' | awk -F= '{v[$1]=v[$1]" "$2} END{for(k in v){n=split(v[k],a," ");asort(a);printf "%s=%s[%s..%s] ",k,a[int((n+1)/2)],a[1],a[n]};print ""}'

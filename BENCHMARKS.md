@@ -318,3 +318,59 @@ scripts now start it as Home does (`-a android.intent.action.MAIN -c android.int
 `Activities: 1` after a full run. The memory cost of the copy was not isolated (PSS moves 28–37 MB
 with one instance, depending on what was scrolled). A viewer can only get the copy by opening
 "Lumen" from the TV's app drawer while its process is dead; not changed in the app.
+
+## Measurement rules (2026-12-26)
+
+- A difference counts only when both builds are measured the same day on the same TV, alternated
+  (A/B/A/B), and their `[min..max]` ranges do not overlap. Figures from different days are
+  reference only: the panel's refresh (60 Hz on the BRAVIA today, 50 Hz on 2026-12-20), the
+  number of tiles and what the TV was doing before all move them.
+- `bench.sh` runs one uncounted warm-up pass (the first start after an install took 607 ms against
+  394-430 on the BRAVIA, 1205 against 243-396 on the TCL) and prints `median[min..max]`.
+- `home-bench.sh` presses right and left: the dock does not move on up and down, so the old
+  20 presses drew only 16-42 frames. Its frame figures from before this date used up/down.
+- `home_cpu_ms` counts 10 ms ticks: 20 and 30 ms are the same result.
+
+## Optimization loop: the dock bar over an app (2026-12-26)
+
+Operation: Home pressed over another app → the bar's first frame on screen. Metric: `first_ms`
+(Home released → first frame presented, from SurfaceFlinger), new `scripts/bar-bench.sh`. adb's
+`input keyevent` never reaches the Back service, so the script presses Home and Back through a
+virtual HID remote (`hid`). TCL C06 (Android 11, 50 Hz, 5 dock tiles), Settings underneath.
+Correctness gate: unit tests, ktlint, detekt and kover pass; no crash; 5 tiles; the bar looks
+the same in a screenshot. Budget: 3 variants, TCL only; one was enough.
+
+```bash
+scripts/bar-bench.sh 192.168.1.X:5555 5      # pass 0 is the first show, then 5 warm ones
+```
+
+Baseline (v0 = shipped + the `wait_ms`/`key_at` log): warm `first_ms=66[62..72]`, of which
+`show()` is 13 ms and the key's way to the service 2 ms; the rest is the new window's first frame.
+The slide then takes 5 frames (about 100 ms: both TVs run animations at 0.5×). The first show
+after the process starts was slower: `show()` 29–41 ms, `first_ms` 55–103.
+
+First show, 4 process restarts a round (`am force-stop`, Home, 10 s, `bar-bench.sh <dev> 0`),
+alternated:
+
+| Variant | Hypothesis | `bar_ms` | `first_ms` | Correct? | Verdict |
+|---|---|---|---|---|---|
+| v0 | — | 29–41 | 65 61 96 103 / 56 65 93 92 / 64 80 55 77 | yes | baseline |
+| **v1: frosted background built when the service connects** | the first show builds it inside the key callback | 11–18 | 81 51 68 65 / 33 37 38 67 / 41 39 37 47 | yes | **promoted** |
+
+v1 takes about 20 ms out of the first `show()`. On screen the first show came about 30 ms
+sooner in the last two alternated pairs (ranges do not overlap); in the first v1 round it did
+not (51–81), so call it one frame or two, not a fixed figure. Warm shows are unchanged:
+`first_ms=57[38..71]`, `bar_ms=10[10..11]` (not alternated against v0). Cost: the 0.3 MB bitmap is
+allocated at connect instead of at the first Home press. Rollback: delete `bar.warmUp()` in
+`BackToHomeService.onServiceConnected`.
+
+v0.2.3 also opens the bar on Home's press instead of its release, which takes the time the button
+is held out of the wait (not measured: it is the viewer's finger, and `first_ms` now counts from the
+press). Holding Home past the system's long-press time (400 ms on both TVs) goes on to the full home
+screen. Checked with the virtual remote on both TVs: short press opens, Back closes, a second Home
+or a 1.5 s hold goes home. Not tried: keeping the window always attached would save its creation
+but leaves an overlay above the video for good.
+
+Measurement notes: a network adb session hung for good once (the script's calls now time out
+after 30 s); after reconnecting, the first two restarts gave `NO BAR` (the Back service was not
+bound yet after 10 s). Not run on the BRAVIA.

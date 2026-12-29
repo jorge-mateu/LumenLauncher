@@ -74,7 +74,19 @@ class DockBar(private val service: AccessibilityService, private val open: (Inte
     private var bar: HorizontalScrollView? = null
     val shown get() = bar != null
     private val idle = Runnable { hide() }
-    private var frost: Bitmap? = null // built on the first show, kept for the service's life (about 0.3 MB)
+
+    @Volatile private var frost: Bitmap? = null // kept for the service's life (about 0.3 MB)
+
+    private val metrics get() = service.resources.displayMetrics
+    private fun dp(v: Int) = (v * metrics.density).toInt()
+
+    // The home screen's tile size, five to a screen: the cached artwork fits it exactly.
+    private val tileWidth get() = (metrics.widthPixels - 2 * dp(54) - 4 * dp(22)) / 5
+    private val tileHeight get() = tileWidth * 173 / 306
+    private val height get() = tileHeight + dp(40) + dp(32)
+
+    /** Builds the frosted background before the first Home press needs it, off the main thread. */
+    fun warmUp() = Thread { frost(height, dp(40)) }.start()
 
     private fun frost(height: Int, fade: Int) = frost?.takeIf { it.height == height }
         ?: Bitmap.createBitmap(frostPixels(FROST_WIDTH, height, fade), FROST_WIDTH, height, Bitmap.Config.ARGB_8888).also { frost = it }
@@ -86,17 +98,16 @@ class DockBar(private val service: AccessibilityService, private val open: (Inte
         panel.postDelayed(idle, IDLE_MS)
     }
 
-    fun show() {
+    /** [keyAt]: when Home was pressed, in `uptimeMillis` (SurfaceFlinger's clock: scripts/bar-bench.sh times the first frame from it). */
+    fun show(keyAt: Long) {
         val (apps, art) = shownDock ?: return
         if (bar != null || apps.isEmpty()) return
         val start = SystemClock.elapsedRealtime()
+        val waited = SystemClock.uptimeMillis() - keyAt
         val c = ContextThemeWrapper(service, R.style.Theme_Lumen)
-        val metrics = c.resources.displayMetrics
-        fun dp(v: Int) = (v * metrics.density).toInt()
         val gap = dp(22)
-        // The home screen's tile size, five to a screen: the cached artwork fits it exactly.
-        val tileWidth = (metrics.widthPixels - 2 * dp(54) - 4 * gap) / 5
-        val tileHeight = tileWidth * 173 / 306
+        val tileWidth = tileWidth
+        val tileHeight = tileHeight
         val row = LinearLayout(c).apply {
             clipChildren = false
             clipToPadding = false
@@ -117,7 +128,7 @@ class DockBar(private val service: AccessibilityService, private val open: (Inte
             }
             row.addView(tile, LinearLayout.LayoutParams(tileWidth, tileHeight).apply { if (i > 0) marginStart = gap })
         }
-        val height = tileHeight + dp(40) + dp(32)
+        val height = height
         val panel = HorizontalScrollView(c).apply {
             isHorizontalScrollBarEnabled = false
             clipChildren = false
@@ -147,7 +158,8 @@ class DockBar(private val service: AccessibilityService, private val open: (Inte
         if (runCatching { wm.addView(panel, params) }.isFailure) return
         bar = panel
         row.getChildAt(0).requestFocusFromTouch() // FromTouch: also right after a pointer was used
-        Log.i("Lumen", "BENCH bar_ms=${SystemClock.elapsedRealtime() - start} tiles=${apps.size}") // Home pressed -> bar built and attached
+        // bar_ms: show() alone. wait_ms: Home pressed -> show() began.
+        Log.i("Lumen", "BENCH bar_ms=${SystemClock.elapsedRealtime() - start} wait_ms=$waited tiles=${apps.size} key_at=$keyAt")
         stay()
         panel.animate().translationY(0f).setDuration(SLIDE_MS).setInterpolator(easeOut).start()
     }

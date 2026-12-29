@@ -20,7 +20,7 @@
 #   home_cpu_ms - CPU the launcher burns when you come back to it from another app (5 runs, median).
 #                 am start -W TotalTime is not used: Android 10+ repeats a stale value for a task
 #                 that is only brought to the front.
-#   frames   - smoothness while moving with the remote (gfxinfo over 10 down + 10 up presses)
+#   frames   - smoothness while moving with the remote (gfxinfo over 10 right + 10 left presses: the dock only moves sideways)
 #   pss_mb   - memory in use afterwards
 # Usage: scripts/home-bench.sh <device> <package/.Activity>   e.g. scripts/home-bench.sh 192.168.1.X:5555 com.overdevs.at4k/.MainActivity
 set -euo pipefail
@@ -43,7 +43,7 @@ done
 home_ms=$(printf '%s\n' "${times[@]}" | sort -n | sed -n 3p)
 
 sh dumpsys gfxinfo "$pkg" reset >/dev/null
-sh 'for i in 1 2 3 4 5 6 7 8 9 10; do input keyevent 20; sleep 0.35; done; for i in 1 2 3 4 5 6 7 8 9 10; do input keyevent 19; sleep 0.35; done'
+sh 'for i in 1 2 3 4 5 6 7 8 9 10; do input keyevent 22; sleep 0.35; done; for i in 1 2 3 4 5 6 7 8 9 10; do input keyevent 21; sleep 0.35; done'
 g=$(sh dumpsys gfxinfo "$pkg")
 frames=$(grep -m1 'Total frames rendered' <<<"$g" | awk '{print $NF}')
 janky=$(grep -m1 'Janky frames:' <<<"$g" | sed 's/.*Janky frames: //')
