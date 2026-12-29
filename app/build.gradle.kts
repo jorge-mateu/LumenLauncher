@@ -32,8 +32,8 @@ android {
         applicationId = "com.lumen.launcher"
         minSdk = 26 // Android TV 8+
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.2.3"
+        versionCode = 6
+        versionName = "0.2.4"
     }
 
     // One build per device kind (src/tcl, src/sony, src/stick, src/firetv): each keeps only its own code paths.
