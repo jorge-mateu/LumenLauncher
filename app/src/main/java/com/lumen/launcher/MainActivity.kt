@@ -252,7 +252,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         BackToHomeService.launcherShown = true
-        BackToHomeService.amazonHomeWanted = false
+        FireTvHome.amazonHomeWanted = false
         val t0 = SystemClock.elapsedRealtime()
         if (resumedAt == 0L) {
             mark("resume", t0)
@@ -272,8 +272,8 @@ class MainActivity : Activity() {
         if (appsChanged) refreshApps(t0) // picks up installs/uninstalls without a background receiver
         applyContrast()
         handler.post(tick)
-        if (FIRE_TV && intent.getBooleanExtra(BackToHomeService.EXTRA_HOME_MENU, false)) {
-            intent.removeExtra(BackToHomeService.EXTRA_HOME_MENU) // once: the next resume is not a held Home
+        if (FIRE_TV && intent.getBooleanExtra(FireTvHome.EXTRA_HOME_MENU, false)) {
+            intent.removeExtra(FireTvHome.EXTRA_HOME_MENU) // once: the next resume is not a held Home
             showHomeMenu()
         }
     }
@@ -565,8 +565,8 @@ class MainActivity : Activity() {
             null
         } else {
             Intent(Intent.ACTION_MAIN).setClassName(
-                BackToHomeService.FIRE_TV_LAUNCHER,
-                "${BackToHomeService.FIRE_TV_LAUNCHER}.ui.MainSettingsActivity",
+                FireTvHome.AMAZON_LAUNCHER,
+                "${FireTvHome.AMAZON_LAUNCHER}.ui.MainSettingsActivity",
             )
                 .takeIf { packageManager.resolveActivity(it, 0) != null }
         }
@@ -823,14 +823,14 @@ class MainActivity : Activity() {
     private fun open(intent: Intent) {
         // Opening Amazon's home screen from here is deliberate: let it stay until the user is back.
         // Only that screen: its settings menu is in the same app, and Home from there must still come here.
-        BackToHomeService.amazonHomeWanted = FIRE_TV &&
-            BackToHomeService.isFireTvHome(packageManager.resolveActivity(intent, 0)?.activityInfo?.name)
+        FireTvHome.amazonHomeWanted = FIRE_TV &&
+            FireTvHome.isAmazonHome(packageManager.resolveActivity(intent, 0)?.activityInfo?.name)
         try {
             // No open animation: the app shows as soon as it draws, and the TV's GPU is not busy
             // animating two windows while the app starts.
             startActivity(intent, android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle())
         } catch (e: Exception) { // app removed or not launchable any more
-            BackToHomeService.amazonHomeWanted = false
+            FireTvHome.amazonHomeWanted = false
             Toast.makeText(this, R.string.cannot_open, Toast.LENGTH_SHORT).show()
         }
     }

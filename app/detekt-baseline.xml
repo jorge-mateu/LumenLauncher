@@ -2,7 +2,6 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ComplexCondition:BackToHomeService.kt:BackToHomeService$FIRE_TV &amp;&amp; e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &amp;&amp; isFireTvHome(e.className) &amp;&amp; !amazonHomeWanted</ID>
     <ID>CyclomaticComplexMethod:BackToHomeService.kt:BackToHomeService$override fun onKeyEvent: Boolean</ID>
     <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun showMenu</ID>
     <ID>EmptyFunctionBlock:BackToHomeService.kt:BackToHomeService${}</ID>

@@ -22,26 +22,18 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.database.ContentObserver
-import android.graphics.Color
-import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
-import android.view.View
 import android.view.ViewConfiguration
-import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import com.lumen.launcher.data.PrefsChoices
 import com.lumen.launcher.data.TileStore
 import com.lumen.launcher.domain.ArrangeHome
-
-enum class HomePress { SHORT, LONG }
 
 /**
  * Some apps ignore Back when there is nothing left to close (Sony and TCL live TV, AirScreen), leaving the
@@ -66,74 +58,8 @@ class BackToHomeService : AccessibilityService() {
         goHome()
     }
 
-    /**
-     * Fire OS never hands Home to this service (its accessibility layer keeps the key from apps
-     * Amazon did not sign) and always opens Amazon's home screen. With Amazon's own "restrict remote
-     * buttons" setting on, its key policy drops Home and only logs the press: this reads that log
-     * and does what Home does on the other TVs. Needs READ_LOGS and WRITE_SECURE_SETTINGS, both
-     * granted by scripts/install.sh; without them nothing changes.
-     * The same setting drops the remote's app buttons, so those are opened from the log too.
-     * shortcut: it also drops the voice button, and starting Alexa needs a permission only Amazon's apps get; no upgrade known.
-     */
-    @Volatile private var homeLog: Process? = null
-
-    @Volatile private var watching = false
-
-    // Fire OS's setup app writes the setting back to 0 during boot: put it back while the log is being read.
-    private val keepRestricted = object : ContentObserver(handler) {
-        override fun onChange(selfChange: Boolean) {
-            if (watching && Settings.Global.getInt(contentResolver, FIRE_TV_RESTRICT_KEYS, 0) != 1) restrictFireTvHome(true)
-        }
-    }
-
-    private fun watchFireTvHome() {
-        if (listOf(Manifest.permission.READ_LOGS, Manifest.permission.WRITE_SECURE_SETTINGS).any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) return
-        watching = true
-        contentResolver.registerContentObserver(Settings.Global.getUriFor(FIRE_TV_RESTRICT_KEYS), false, keepRestricted)
-        val keyUid = runCatching { packageManager.getApplicationInfo(FIRE_TV_KEY_LOGGER, 0).uid }.getOrNull()
-        Thread {
-            // Again if logcat dies while the service is bound: with the setting on and nobody reading, Home would do nothing.
-            while (watching) {
-                val log =
-                    runCatching {
-                        Runtime.getRuntime().exec(arrayOf("logcat", "-v", "uid", "-T", "1", "-s", "FireTVKeyPolicyManager:I", "$FIRE_TV_KEY_TAG:I", "ActivityManager:I"))
-                    }.getOrNull()
-                        ?: break
-                homeLog = log
-                if (!watching) { // unbound while logcat was starting: nobody would stop this one
-                    log.destroy()
-                    break
-                }
-                restrictFireTvHome(true)
-                runCatching {
-                    log.inputStream.bufferedReader().forEachLine { line ->
-                        // Any app can log these tags and texts; only lines written by Fire OS itself count.
-                        when (fireTvLogUid(line)) {
-                            android.os.Process.SYSTEM_UID -> when (fireTvHomePress(line)) {
-                                HomePress.SHORT -> handler.post(::fireTvHome)
-                                HomePress.LONG -> handler.post(::fireTvHomeMenu)
-                                null -> if (isFireTvHomeStart(line)) handler.post { if (!amazonHomeWanted) hideAmazonHome() }
-                            }
-                            keyUid -> FIRE_TV_APP_KEYS[fireTvAppKey(line)]?.let { pkg -> handler.post { openApp(pkg) } }
-                        }
-                    }
-                }
-                log.destroy()
-                if (watching) Thread.sleep(1000)
-            }
-            // Not reading any more (unbound, or no logcat): Home must work the stock way again.
-            watching = false // or keepRestricted would put the setting straight back
-            restrictFireTvHome(false)
-        }.start()
-    }
-
-    private fun openApp(pkg: String) {
-        val intent = packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg) ?: return // not installed
-        bar.hide()
-        runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-
-    private fun restrictFireTvHome(on: Boolean) = runCatching { Settings.Global.putInt(contentResolver, FIRE_TV_RESTRICT_KEYS, if (on) 1 else 0) }
+    // Null on the other builds: they have no Amazon home screen to replace.
+    private val fireTv = if (FIRE_TV) FireTvHome(this, handler, ::fireTvHome, { bar.hide() }, { foreground }) else null
 
     private fun fireTvHome() {
         when (barAction(KeyEvent.KEYCODE_HOME, bar.shown, launcherShown, !shownDock?.first.isNullOrEmpty())) {
@@ -145,15 +71,6 @@ class BackToHomeService : AccessibilityService() {
         }
     }
 
-    /**
-     * Home held: Amazon's own menu only opens for apps that hold a permission of the system, so the
-     * launcher shows one of its own with the same entries (MainActivity.showHomeMenu).
-     */
-    private fun fireTvHomeMenu() {
-        bar.hide()
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_HOME_MENU, true))
-    }
-
     // Fire OS: the Home action would only be dropped and logged like the key, so start the launcher itself.
     private fun goHome() {
         if (FIRE_TV) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) else performGlobalAction(GLOBAL_ACTION_HOME)
@@ -161,82 +78,19 @@ class BackToHomeService : AccessibilityService() {
 
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val pkg = e.packageName?.toString() ?: return
-        // Fire OS ignores the chosen home app and protects its own launcher from being disabled, so
-        // Home always shows Amazon's home screen. Replace it with this launcher as soon as it appears.
-        // Android still holds the start back about 5 s after a Home press (its app-switch guard), and
-        // Fire OS handles Home before accessibility services see the key, so this cannot be faster.
-        // The shell user is exempt, but Fire OS 7.6 refuses adb connections from the TV itself (even
-        // to its LAN address, even with an allowed key), so Wolf Launcher Manager's adb start is out.
         if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (bar.shown) {
                 if (pkg == packageName && e.className != MainActivity::class.java.name) return // the bar's own window
                 if (pkg != barOver) bar.hide() // another app or the home screen came up by other means
             }
             foreground = pkg
-        }
-        if (FIRE_TV && e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (isFireTvHome(e.className) && !amazonHomeWanted) {
-                hideAmazonHome()
-                return
-            }
-            // This launcher is in front again; a moment more, so its first frame is under the curtain, not Amazon's.
-            if (curtain != null && pkg == packageName && e.className == MainActivity::class.java.name) {
-                handler.removeCallbacks(dropCurtain)
-                handler.postDelayed(dropCurtain, 100)
-            }
+            if (fireTv?.onWindow(pkg, e.className) == true) return
         }
         if (pkg == foreground) lastReaction = e.eventTime
     }
 
-    // A second Home press while the first start is held back runs that start underneath Amazon's
-    // home: this launcher sends a window event but stays hidden, and Amazon's home, already in
-    // front, sends none. So keep asking until this launcher is really resumed, unless the user
-    // opened something else meanwhile.
-    private val replaceFireTvHome = object : Runnable {
-        override fun run() {
-            // Asleep nothing resumes, so this would ask every second all night; the start already made is enough,
-            // and Amazon's window showing up on waking starts it again.
-            val asleep = !getSystemService(PowerManager::class.java).isInteractive
-            if (asleep || launcherShown || foreground != FIRE_TV_LAUNCHER && foreground != packageName) {
-                handler.removeCallbacks(dropCurtain)
-                dropCurtain.run()
-                return
-            }
-            startActivity(Intent(this@BackToHomeService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            handler.postDelayed(this, 1000)
-        }
-    }
-
-    // Fire OS still opens Amazon's home screen by itself (ten minutes into sleep, or with nothing else
-    // to show). A black window hides it from the moment its start is logged, or its window appears,
-    // until this launcher is back in front; never longer than CURTAIN_MS.
-    private var curtain: View? = null
-    private val dropCurtain = Runnable {
-        curtain?.let { runCatching { getSystemService(WindowManager::class.java).removeViewImmediate(it) } }
-        curtain = null
-    }
-
-    private fun hideAmazonHome() {
-        if (curtain == null) {
-            val black = View(this).apply { setBackgroundColor(Color.BLACK) }
-            val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                PixelFormat.OPAQUE,
-            ).apply { title = "Lumen curtain" }
-            if (runCatching { getSystemService(WindowManager::class.java).addView(black, params) }.isSuccess) curtain = black
-        }
-        handler.removeCallbacks(dropCurtain)
-        handler.postDelayed(dropCurtain, CURTAIN_MS)
-        handler.removeCallbacks(replaceFireTvHome)
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        handler.postDelayed(replaceFireTvHome, 1000) // asks again until this launcher is really shown
-    }
-
     override fun onKeyEvent(e: KeyEvent): Boolean {
-        // Every build: Fire OS never sends Home here; there the press comes from its log (watchFireTvHome).
+        // Every build: Fire OS never sends Home here; there the press comes from its log (FireTvHome).
         bar.stay()
         // The press that opened the bar: its repeats do nothing and its release only ends the hold.
         if (homeHeld && e.keyCode == KeyEvent.KEYCODE_HOME) {
@@ -323,22 +177,13 @@ class BackToHomeService : AccessibilityService() {
         bar.warmUp()
         // Later, so that at boot it does not compete with the home screen, which fills the dock itself.
         handler.postDelayed({ Thread(::loadDock).start() }, DOCK_LOAD_MS)
-        if (FIRE_TV) watchFireTvHome()
+        fireTv?.start()
         remember(this, wanted = true)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        handler.removeCallbacks(replaceFireTvHome) // no more window events would stop it
         handler.removeCallbacks(fullHome)
-        handler.removeCallbacks(dropCurtain)
-        dropCurtain.run()
-        if (FIRE_TV) {
-            val wasWatching = watching
-            watching = false
-            contentResolver.unregisterContentObserver(keepRestricted)
-            homeLog?.destroy() // ends the reader
-            if (wasWatching) restrictFireTvHome(false) // here too: the process may be killed before the reader thread gets to it
-        }
+        fireTv?.stop()
         homeHeld = false
         if (barHolder.isInitialized()) bar.dismiss() // its window and its 30 s timer belong to this binding
         connected = false
@@ -394,43 +239,7 @@ class BackToHomeService : AccessibilityService() {
 
         fun withService(enabled: String?, service: String) = if (enabled.isNullOrEmpty()) service else "$enabled:$service"
 
-        // Only the home screen: search and other screens of the Amazon launcher keep working.
-        fun isFireTvHome(cls: CharSequence?) = cls?.startsWith("$FIRE_TV_LAUNCHER.ui.HomeActivity") == true
-        const val FIRE_TV_LAUNCHER = "com.amazon.tv.launcher"
-        const val FIRE_TV_RESTRICT_KEYS = "com.amazon.tv.oobe.RESTRICT_REMOTE_BUTTONS"
-
-        const val CURTAIN_MS = 3000L
         const val DOCK_LOAD_MS = 3000L
-
-        /** Activity manager's log line for a start of Amazon's home screen: about 0.3 s before it is drawn. */
-        // Only the system's own start (uid 1000): Amazon's settings app opens the same screen from its uid for its settings tab, which stays.
-        fun isFireTvHomeStart(line: String) = "START u0 " in line && "cmp=$FIRE_TV_LAUNCHER/.ui.HomeActivity" in line && line.endsWith("from uid 1000")
-
-        const val FIRE_TV_KEY_LOGGER = "com.amazon.tv.devicecontrol"
-
-        /** Who wrote a `logcat -v uid` line: the third field, which logcat fills in and an app cannot forge. */
-        fun fireTvLogUid(line: String) = line.trim().split(Regex(" +"), 4).getOrNull(2)?.toIntOrNull()
-
-        const val FIRE_TV_KEY_TAG = "com_amazon_devicecont.." // as logged: the tag is cut short by its writer
-
-        // shortcut: what this stick's remote opened on 2026-12-29 (Amazon sends the mapping from its servers and offers no way to read it); other remotes need their own table.
-        val FIRE_TV_APP_KEYS = mapOf(
-            290 to "com.netflix.ninja",
-            291 to "com.amazon.firebat", // Prime Video
-            292 to "com.disney.disneyplus",
-            296 to "com.amazon.bueller.music",
-        )
-
-        /** The key code of a remote app button going down in Fire OS's key log ("Received Key name: APP_KEY_1, code: 290, action: 0"), or null. */
-        fun fireTvAppKey(line: String) = line.takeIf { it.endsWith(", action: 0") && "Received Key name: APP_KEY_" in it }
-            ?.substringAfter(", code: ")?.substringBefore(',')?.toIntOrNull()
-
-        /** A line of Fire OS's key policy log: which Home press it dropped, or null for anything else. */
-        fun fireTvHomePress(line: String) = when {
-            line.endsWith("won't process home key") -> HomePress.SHORT
-            line.endsWith("won't process long home press") -> HomePress.LONG
-            else -> null
-        }
 
         // The system has this service bound.
         @Volatile var connected = false
@@ -438,13 +247,8 @@ class BackToHomeService : AccessibilityService() {
         /** Puts the device to sleep, as its power button does; null while the service is not bound. */
         @Volatile var sleep: (() -> Unit)? = null
 
-        const val EXTRA_HOME_MENU = "home_menu"
-
         // Set by MainActivity: window events can't tell hidden from shown.
         @Volatile var launcherShown = false
-
-        // Set by MainActivity when the user opens Amazon's launcher from here, cleared on return.
-        @Volatile var amazonHomeWanted = false
 
         const val WAIT_MS = 500L
         const val REBIND_GAP_MS = 1000L
