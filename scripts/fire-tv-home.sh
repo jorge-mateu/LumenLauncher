@@ -36,7 +36,10 @@ adb -s "$dev" shell "cat > $dir/lumen-home.sh" <<'EOF'
 #!/system/bin/sh
 # Opens Lumen whenever Fire OS starts Amazon's home screen (see scripts/fire-tv-home.sh).
 echo $$ > /data/local/tmp/lumen-home.pid
-logcat -T 1 -s ActivityManager:I | while read -r line; do
+# Any app can log under the ActivityManager tag, so each line's writer is checked: logcat itself
+# prints the uid (third field), which an app cannot forge, and only the system's (1000) counts.
+logcat -v uid -T 1 -s ActivityManager:I | while read -r day time uid line; do
+  [ "$uid" = 1000 ] || continue
   case "$line" in
     # Only the system's start (uid 1000, the Home key): Amazon's settings app opens the same
     # screen from its own uid to show the settings menu, and that must stay.

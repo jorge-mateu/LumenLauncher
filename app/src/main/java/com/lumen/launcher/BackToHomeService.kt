@@ -86,10 +86,11 @@ class BackToHomeService : AccessibilityService() {
         if (listOf(Manifest.permission.READ_LOGS, Manifest.permission.WRITE_SECURE_SETTINGS).any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) return
         watching = true
         contentResolver.registerContentObserver(Settings.Global.getUriFor(FIRE_TV_RESTRICT_KEYS), false, keepRestricted)
+        val keyUid = runCatching { packageManager.getApplicationInfo(FIRE_TV_KEY_LOGGER, 0).uid }.getOrNull()
         Thread {
             // Again if logcat dies while the service is bound: with the setting on and nobody reading, Home would do nothing.
             while (watching) {
-                val log = runCatching { Runtime.getRuntime().exec(arrayOf("logcat", "-T", "1", "-s", "FireTVKeyPolicyManager:I", "$FIRE_TV_KEY_TAG:I", "ActivityManager:I")) }.getOrNull() ?: break
+                val log = runCatching { Runtime.getRuntime().exec(arrayOf("logcat", "-v", "uid", "-T", "1", "-s", "FireTVKeyPolicyManager:I", "$FIRE_TV_KEY_TAG:I", "ActivityManager:I")) }.getOrNull() ?: break
                 homeLog = log
                 if (!watching) { // unbound while logcat was starting: nobody would stop this one
                     log.destroy()
@@ -98,13 +99,14 @@ class BackToHomeService : AccessibilityService() {
                 restrictFireTvHome(true)
                 runCatching {
                     log.inputStream.bufferedReader().forEachLine { line ->
-                        when (fireTvHomePress(line)) {
-                            HomePress.SHORT -> handler.post(::fireTvHome)
-                            HomePress.LONG -> handler.post(fullHome)
-                            null -> when {
-                                isFireTvHomeStart(line) -> handler.post { if (!amazonHomeWanted) hideAmazonHome() }
-                                else -> FIRE_TV_APP_KEYS[fireTvAppKey(line)]?.let { pkg -> handler.post { openApp(pkg) } }
+                        // Any app can log these tags and texts; only lines written by Fire OS itself count.
+                        when (fireTvLogUid(line)) {
+                            android.os.Process.SYSTEM_UID -> when (fireTvHomePress(line)) {
+                                HomePress.SHORT -> handler.post(::fireTvHome)
+                                HomePress.LONG -> handler.post(fullHome)
+                                null -> if (isFireTvHomeStart(line)) handler.post { if (!amazonHomeWanted) hideAmazonHome() }
                             }
+                            keyUid -> FIRE_TV_APP_KEYS[fireTvAppKey(line)]?.let { pkg -> handler.post { openApp(pkg) } }
                         }
                     }
                 }
@@ -366,6 +368,11 @@ class BackToHomeService : AccessibilityService() {
         /** Activity manager's log line for a start of Amazon's home screen: about 0.3 s before it is drawn. */
         // Only the system's own start (uid 1000): Amazon's settings app opens the same screen from its uid for its settings tab, which stays.
         fun isFireTvHomeStart(line: String) = "START u0 " in line && "cmp=$FIRE_TV_LAUNCHER/.ui.HomeActivity" in line && line.endsWith("from uid 1000")
+
+        const val FIRE_TV_KEY_LOGGER = "com.amazon.tv.devicecontrol"
+
+        /** Who wrote a `logcat -v uid` line: the third field, which logcat fills in and an app cannot forge. */
+        fun fireTvLogUid(line: String) = line.trim().split(Regex(" +"), 4).getOrNull(2)?.toIntOrNull()
 
         const val FIRE_TV_KEY_TAG = "com_amazon_devicecont.." // as logged: the tag is cut short by its writer
 
