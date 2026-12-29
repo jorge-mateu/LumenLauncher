@@ -2,6 +2,9 @@
 <resources>
     <string name="app_name">Lumen Launcher</string>
     <string name="settings">Ajustes</string>
+    <string name="menu_apps">Apps</string>
+    <string name="menu_sleep">Suspensión</string>
+    <string name="menu_mirroring">Modo espejo</string>
     <string name="sources">Fuentes</string>
     <string name="no_sources">Este dispositivo no tiene entradas</string>
     <string name="cannot_open">No se pudo abrir. Puede que ya no esté instalada.</string>

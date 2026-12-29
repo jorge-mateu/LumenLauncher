@@ -235,20 +235,7 @@ class MainActivity : Activity() {
         dock = findViewById(R.id.dock)
         rows = findViewById(R.id.rows)
         findViewById<View>(R.id.settings).apply {
-            setOnClickListener {
-                // Fire OS: ACTION_SETTINGS opens Amazon's home screen on its settings tab, under an ad
-                // banner; this is the plain settings menu that Amazon's own Home long-press menu opens.
-                val fireOs = if (!FIRE_TV) {
-                    null
-                } else {
-                    Intent(Intent.ACTION_MAIN).setClassName(
-                        BackToHomeService.FIRE_TV_LAUNCHER,
-                        "${BackToHomeService.FIRE_TV_LAUNCHER}.ui.MainSettingsActivity",
-                    )
-                        .takeIf { packageManager.resolveActivity(it, 0) != null }
-                }
-                open(fireOs ?: Intent(Settings.ACTION_SETTINGS))
-            }
+            setOnClickListener { openSettings() }
         }
         findViewById<View>(R.id.sources).apply {
             setOnClickListener { pickSource() }
@@ -285,6 +272,15 @@ class MainActivity : Activity() {
         if (appsChanged) refreshApps(t0) // picks up installs/uninstalls without a background receiver
         applyContrast()
         handler.post(tick)
+        if (FIRE_TV && intent.getBooleanExtra(BackToHomeService.EXTRA_HOME_MENU, false)) {
+            intent.removeExtra(BackToHomeService.EXTRA_HOME_MENU) // once: the next resume is not a held Home
+            showHomeMenu()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent) // onResume, which comes next, reads it
     }
 
     override fun onPause() {
@@ -562,6 +558,35 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun openSettings() {
+        // Fire OS: ACTION_SETTINGS opens Amazon's home screen on its settings tab, under an ad
+        // banner; this is the plain settings menu that Amazon's own Home long-press menu opens.
+        val fireOs = if (!FIRE_TV) {
+            null
+        } else {
+            Intent(Intent.ACTION_MAIN).setClassName(
+                BackToHomeService.FIRE_TV_LAUNCHER,
+                "${BackToHomeService.FIRE_TV_LAUNCHER}.ui.MainSettingsActivity",
+            )
+                .takeIf { packageManager.resolveActivity(it, 0) != null }
+        }
+        open(fireOs ?: Intent(Settings.ACTION_SETTINGS))
+    }
+
+    /** Home held on Fire OS: the entries of Amazon's own menu, minus Profiles, which only Amazon's apps may open. */
+    private fun showHomeMenu() = showMenu(
+        getString(R.string.app_name),
+        listOfNotNull(
+            MenuRow(getString(R.string.menu_apps), R.drawable.ic_tv) { open(Intent(Intent.ACTION_VIEW, Uri.parse("amzn://apps/android?a_lib"))) },
+            BackToHomeService.sleep?.let { sleep -> MenuRow(getString(R.string.menu_sleep), R.drawable.ic_timer) { sleep() } },
+            MenuRow(getString(R.string.menu_mirroring), R.drawable.ic_mirroring) {
+                open(Intent().setClassName("com.amazon.cast.sink", "com.amazon.cast.sink.DisplayMirroringSinkActivity"))
+            },
+            MenuRow(getString(R.string.settings), R.drawable.ic_settings) { openSettings() },
+        ),
+        Gravity.CENTER,
+    )
+
     private fun pickSource() {
         val inputs = apps.inputs().sortedBy { it.label.lowercase() }
         if (inputs.isEmpty()) {
@@ -635,11 +660,15 @@ class MainActivity : Activity() {
         Gravity.CENTER,
     )
 
+    private var shownMenu: Dialog? = null
+
     private class MenuRow(val label: String, val iconRes: Int = 0, val destructive: Boolean = false, val action: () -> Unit)
 
     /** Floating light panel with one focusable row per choice; with [anchor] it opens beside that view. */
     private fun showMenu(title: String, rows: List<MenuRow>, gravity: Int, x: Int = 0, y: Int = 0, anchor: View? = null) {
+        shownMenu?.dismiss() // held Home can come with a menu already open
         val dialog = Dialog(this, R.style.SourcesDialog)
+        shownMenu = dialog
         val panel = layoutInflater.inflate(R.layout.dialog_sources, null) as LinearLayout
         if (highContrast) panel.setBackgroundResource(R.drawable.sheet_bg_solid).also { panel.setPadding(dp(10), dp(10), dp(10), dp(10)) }
         panel.findViewById<TextView>(R.id.menu_title).text = title

@@ -25,6 +25,7 @@ import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -110,7 +111,7 @@ class BackToHomeService : AccessibilityService() {
                         when (fireTvLogUid(line)) {
                             android.os.Process.SYSTEM_UID -> when (fireTvHomePress(line)) {
                                 HomePress.SHORT -> handler.post(::fireTvHome)
-                                HomePress.LONG -> handler.post(fullHome)
+                                HomePress.LONG -> handler.post(::fireTvHomeMenu)
                                 null -> if (isFireTvHomeStart(line)) handler.post { if (!amazonHomeWanted) hideAmazonHome() }
                             }
                             keyUid -> FIRE_TV_APP_KEYS[fireTvAppKey(line)]?.let { pkg -> handler.post { openApp(pkg) } }
@@ -142,6 +143,15 @@ class BackToHomeService : AccessibilityService() {
             }
             else -> fullHome.run()
         }
+    }
+
+    /**
+     * Home held: Amazon's own menu only opens for apps that hold a permission of the system, so the
+     * launcher shows one of its own with the same entries (MainActivity.showHomeMenu).
+     */
+    private fun fireTvHomeMenu() {
+        bar.hide()
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_HOME_MENU, true))
     }
 
     // Fire OS: the Home action would only be dropped and logged like the key, so start the launcher itself.
@@ -309,6 +319,7 @@ class BackToHomeService : AccessibilityService() {
 
     override fun onServiceConnected() {
         connected = true
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) sleep = { performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) }
         bar.warmUp()
         // Later, so that at boot it does not compete with the home screen, which fills the dock itself.
         handler.postDelayed({ Thread(::loadDock).start() }, DOCK_LOAD_MS)
@@ -331,6 +342,7 @@ class BackToHomeService : AccessibilityService() {
         homeHeld = false
         if (barHolder.isInitialized()) bar.dismiss() // its window and its 30 s timer belong to this binding
         connected = false
+        sleep = null
         remember(this, wanted = false)
         return super.onUnbind(intent)
     }
@@ -422,6 +434,11 @@ class BackToHomeService : AccessibilityService() {
 
         // The system has this service bound.
         @Volatile var connected = false
+
+        /** Puts the device to sleep, as its power button does; null while the service is not bound. */
+        @Volatile var sleep: (() -> Unit)? = null
+
+        const val EXTRA_HOME_MENU = "home_menu"
 
         // Set by MainActivity: window events can't tell hidden from shown.
         @Volatile var launcherShown = false
