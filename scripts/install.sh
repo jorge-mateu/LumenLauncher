@@ -33,4 +33,11 @@ adb -s "$dev" shell cmd package compile -m speed -f "$pkg"
 # Lets the launcher switch its Back service on again after a force-stop (Android switches it off).
 adb -s "$dev" shell pm grant "$pkg" android.permission.WRITE_SECURE_SETTINGS
 # Fire TV: Home goes to Amazon's launcher first; this watcher brings Lumen back in ~0.1 s (see the script).
-if [ "$brand" = firetv ]; then "$(dirname "$0")/fire-tv-home.sh" "$dev"; fi
+if [ "$brand" = firetv ]; then
+  "$(dirname "$0")/fire-tv-home.sh" "$dev"
+  # Lets the launcher read Fire OS's key log, where Home presses show up (BackToHomeService.watchFireTvHome).
+  # Uninstalling the launcher? First: adb shell settings put global com.amazon.tv.oobe.RESTRICT_REMOTE_BUTTONS 0
+  adb -s "$dev" shell pm grant "$pkg" android.permission.READ_LOGS
+  # The Back service bound before the grants: restart the launcher so it starts reading the log.
+  adb -s "$dev" shell "am force-stop $pkg; am start -n $pkg/.MainActivity" >/dev/null
+fi

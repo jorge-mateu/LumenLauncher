@@ -99,4 +99,20 @@ class BackToHomeServiceTest :
             BackToHomeService.withoutService("a/b::c/d", "x.y", "x.y.S") shouldBe "a/b:c/d"
             BackToHomeService.withService("", "x/y") shouldBe "x/y"
         }
+
+        test("Fire OS logs the Home presses it drops") {
+            val log = "12-29 01:31:43.758 I/FireTVKeyPolicyManager(  531): block remote keys setting is enabled, won't process "
+            BackToHomeService.fireTvHomePress(log + "home key") shouldBe HomePress.SHORT
+            BackToHomeService.fireTvHomePress(log + "long home press") shouldBe HomePress.LONG
+            BackToHomeService.fireTvHomePress(log + "search key") shouldBe null
+            val key = "12-29 01:45:00.313  1403  2066 I com_amazon_devicecont..: Received Key name: "
+            BackToHomeService.fireTvAppKey(key + "APP_KEY_1, code: 290, action: 0") shouldBe 290
+            withClue("the release") { BackToHomeService.fireTvAppKey(key + "APP_KEY_1, code: 290, action: 1") shouldBe null }
+            BackToHomeService.fireTvAppKey(key + "DPAD_DOWN, code: 20, action: 0") shouldBe null
+            val start = "12-29 01:54:14.297 I/ActivityManager(  521): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.HOME] flg=0x10000000 cmp="
+            BackToHomeService.isFireTvHomeStart(start + "com.amazon.tv.launcher/.ui.HomeActivity_vNext (has extras)} from uid 1000") shouldBe true
+            withClue("Amazon's settings menu stays") { BackToHomeService.isFireTvHomeStart(start + "com.amazon.tv.launcher/.ui.MainSettingsActivity} from uid 10218") shouldBe false }
+            withClue("Amazon's settings tab, opened by its settings app") { BackToHomeService.isFireTvHomeStart(start + "com.amazon.tv.launcher/.ui.HomeActivity_vNext (has extras)} from uid 10064") shouldBe false }
+            BackToHomeService.isFireTvHomeStart("12-29 01:54:14.626 I/ActivityManager(  521): Displayed com.amazon.tv.launcher/.ui.HomeActivity_vNext: +315ms") shouldBe false
+        }
     })
